@@ -21,7 +21,7 @@ This is research software. It shows how close two devices are to each other in o
 ## Record
 
 1. Install the test version on the iPhone with `phone/build.sh ~/ClimbPulse`. It measures for 3 minutes instead of 30 seconds, keeps the light of every camera frame, and listens to a Bluetooth sensor.
-2. Start an activity on the watch and leave it running until the end. Without one, Garmin only keeps a value every two minutes.
+2. Start an activity on the watch and leave it running until the end. Without one, Garmin only keeps a value every two minutes. Choose one without Auto Pause, such as Cardio, because you sit still while the phone records.
 3. Record with the phone while you sit still, before and right after the exercise. Movement disturbs the light in the finger.
 4. Save the activity and open Garmin Connect, so that it syncs.
 

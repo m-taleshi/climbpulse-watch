@@ -6,9 +6,12 @@ chest strap sends the time of every beat.
     replay/build.sh
     python3 -m unittest discover tests
 """
+import contextlib
 import datetime as dt
+import io
 import json
 import pathlib
+import shutil
 import struct
 import sys
 import tempfile
@@ -135,6 +138,18 @@ class ToolsTest(unittest.TestCase):
         pairs, share = compare.match_beats(own, strap[(strap > own[0] - 3) & (strap < own[-1] + 3)])
         self.assertGreater(share, 0.97)
         self.assertLess(abs(pairs[:, 0] - pairs[:, 1]).mean(), 12)
+
+    def test_a_paused_activity_is_reported(self):
+        paused = pathlib.Path(self.temporary.name) / "2026-01-06"
+        shutil.copytree(self.folder / "phone", paused / "phone")
+        recording, = session.recordings(paused)
+        recording.with_name(recording.name.replace(".csv", ".sensor.csv")).unlink()
+        (paused / "watch").mkdir()
+        (paused / "watch/heart-rate.csv").write_text(f"clock,bpm,source\n{BEGIN - 60},150,activity\n{BEGIN + 60},75,day\n")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            compare.compare(recording, paused)
+        self.assertIn("no heart rate during this recording", output.getvalue())
+        self.assertRegex(output.getvalue(), r"values of the day: \d\d:\d\d 75")
 
     def test_the_comparison_draws_a_figure(self):
         compare.compare(self.recording, self.folder)

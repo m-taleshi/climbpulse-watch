@@ -161,19 +161,23 @@ def compare(path, folder):
         print("  shorter than 30 seconds")
         return
     measured = phone["clock"][phone["measuring"]]
+    for name, (times, _) in list(rates.items()):
+        if not ((times > measured[0]) & (times < measured[-1])).any():
+            print(f"  {name}: no heart rate during this recording. Was the activity paused?")
+            del rates[name]
     if not rates:
         near = [f"{dt.datetime.fromtimestamp(clock):%H:%M} {bpm:.0f}" for clock, bpm in read_heart_rate(folder, "day")
                 if measured[0] - 90 < clock < measured[-1] + 90]
-        print("  no activity on the watch. Its values of the day:", ", ".join(near) or "none")
+        print("  only the watch's values of the day:", ", ".join(near) or "none")
 
     live = np.array([time + phone["shift"] for time, _, _ in live]), np.array([bpm for _, bpm, _ in live])
     ends = np.array([time + phone["shift"] for time, _, _ in results])
     shown = np.isfinite(live[1])
     print(f"  live heart rate in {shown.mean():.0%} of the seconds")
     for name, (times, bpm) in rates.items():
+        if not shown.any():
+            break
         inside = (times > ends[0] - 40) & (times < ends[-1] + 25)
-        if not inside.any() or not shown.any():
-            continue
         reference = times[inside], bpm[inside]
         delay = best_delay(live[0][shown], live[1][shown], reference)
         print(f"  {name}: {reference[1].min():.0f} to {reference[1].max():.0f} BPM, best fit {delay:.1f} s later than the phone")
