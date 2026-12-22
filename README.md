@@ -1,0 +1,59 @@
+# ClimbPulse and a watch, at the same time
+
+Tools to record a pulse with [ClimbPulse](https://github.com/m-taleshi/ClimbPulse) and with a watch or a chest strap at the same time, and to compare both: over time, and beat by beat when the sensor sends every beat.
+
+This is research software. It shows how close two devices are to each other in one session. It does not prove that either of them is right.
+
+**Recordings are personal health data. Keep them outside of this repository.** Git ignores their file types here.
+
+## What you need
+
+- A Mac with Xcode, an iPhone with a flash, and the source code of [ClimbPulse](https://github.com/m-taleshi/ClimbPulse)
+- Python 3.10 or later, with `pip install -r requirements.txt`
+- A reference:
+
+| Reference | What it gives | Good for |
+| --- | --- | --- |
+| Garmin watch, activity | About one heart rate a second | The curve over time |
+| Chest strap with Bluetooth, such as Polar H10 | Heart rate and the time between beats | Every beat, also after exercise |
+| Watch that broadcasts its heart rate over Bluetooth | Heart rate | The curve over time, on the clock of the phone |
+
+## Record
+
+1. Install the test version on the iPhone with `phone/build.sh ~/ClimbPulse`. It measures for 3 minutes instead of 30 seconds, keeps the light of every camera frame, and listens to a Bluetooth sensor.
+2. Start an activity on the watch and leave it running until the end. Without one, Garmin only keeps a value every two minutes.
+3. Record with the phone while you sit still, before and right after the exercise. Movement disturbs the light in the finger.
+4. Save the activity and open Garmin Connect, so that it syncs.
+
+## Compare
+
+Every day has its own folder, named after the date. It can be anywhere.
+
+```bash
+replay/build.sh ~/ClimbPulse                      # the heart-rate code of the app, as it is now
+python3 tools/phone.py ~/recordings/2026-12-22    # raw recordings from the connected iPhone
+python3 tools/garmin.py ~/recordings/2026-12-22   # heart rate of the watch
+python3 tools/compare.py ~/recordings/2026-12-22  # differences, and one figure for each recording
+```
+
+`compare.py` runs the app's own code again on every recording. So a change in the app can be checked with old recordings.
+
+`garmin.py` needs a key of your account, once. The top of [tools/garmin.py](tools/garmin.py) says how to get one and how to save it in the macOS Keychain.
+
+## Files of a day
+
+| File | Content |
+| --- | --- |
+| `phone/<time>.csv` | First line: the result in the app. Then every camera frame: time, mean red and green, whether the app was measuring, the live heart rate, and the state of the flash and the camera. `<time>` is the end of the recording in UTC |
+| `phone/<time>.sensor.csv` | What a Bluetooth sensor sent meanwhile. Some watches connect without sending a heart rate, then it is 0 |
+| `watch/heart-rate.csv` | Heart rate from the activity of the watch, and from its values of the day around the recordings |
+| `watch/original/` | Garmin's own files. They also hold your route and your profile, so never share them |
+| `results/<time>.png` | The figure. It can be drawn again at any time |
+
+`clock` is always in seconds since 1970, `time` is the clock of the camera.
+
+## Good to know
+
+- A watch smooths its heart rate and follows some seconds later. The table shows the difference at the same time, and with the delay that fits best.
+- The clocks of a phone and a watch can differ by about a second. Over Bluetooth there is only the clock of the phone.
+- `python3 -m unittest discover tests` checks the tools with a computed session.

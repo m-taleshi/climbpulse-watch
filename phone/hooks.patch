@@ -1,0 +1,76 @@
+--- a/ClimbPulse/Capture/PulseCamera.swift
++++ b/ClimbPulse/Capture/PulseCamera.swift
+@@ -25,6 +25,8 @@
+     private var torchObservation: NSKeyValueObservation?
+     /// Used on `frameQueue`.
+     private var hasNewFrame = false
++    /// Of the camera at the last frame, for RawRecording.
++    nonisolated(unsafe) static var state = "0,0,0,0,0"
+     
+     override init() {
+         (events, eventSource) = AsyncStream.makeStream()
+@@ -168,6 +170,7 @@
+     
+     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+         hasNewFrame = true
++        if let device { Self.state = device.state }
+         guard let pixels = sampleBuffer.imageBuffer, let color = Self.meanColor(of: pixels) else { return }
+         eventSource.yield(.frame(PulseRecorder.Frame(
+             timestamp: sampleBuffer.presentationTimeStamp.seconds,
+--- a/ClimbPulse/Capture/PulseRecorder.swift
++++ b/ClimbPulse/Capture/PulseRecorder.swift
+@@ -29,13 +29,13 @@
+     }
+     
+     /// Seconds that are measured once the pulse is found.
+-    static let duration: TimeInterval = 30
++    static let duration: TimeInterval = 180
+     /// Seconds after which a measurement can be ended early.
+     static let shortestDuration: TimeInterval = 10
+     /// Seconds after which the recording gives up on finding a finger, and then on finding its pulse.
+     static let searchLimit: TimeInterval = 45
+     /// Seconds without a finger, or without a frame, after which the recording starts over.
+-    static let longestGap: TimeInterval = 0.5
++    static let longestGap: TimeInterval = 3
+     
+     let userId: String
+     /// The stage of a guided test. Nil for a single measurement.
+--- a/ClimbPulse/Capture/RecordingSession.swift
++++ b/ClimbPulse/Capture/RecordingSession.swift
+@@ -69,12 +69,16 @@
+             preview = nil
+         }
+         
++        var raw = RawRecording()
++        defer { raw.save(recorder) }
++        
+         source.start()
+         for await event in source.events {
+             switch event {
+             case .frame(let frame):
+                 let wasMeasuring = recorder.phase == .measuring
+                 recorder.add(frame)
++                raw.add(frame, recorder)
+                 let isMeasuring = recorder.phase == .measuring
+                 if isMeasuring != wasMeasuring { source.setExposure(locked: isMeasuring) }
+             case .failed(let problem):
+--- a/ClimbPulse/ClimbPulseApp.swift
++++ b/ClimbPulse/ClimbPulseApp.swift
+@@ -24,6 +24,7 @@
+         WindowGroup {
+             ContentView()
+                 .environment(store)
++                .overlay(alignment: .top) { SensorStatus() }
+         }
+     }
+ }
+--- a/ClimbPulse/Views/Measure/RecordingView.swift
++++ b/ClimbPulse/Views/Measure/RecordingView.swift
+@@ -39,6 +39,7 @@
+             }
+         }
+         .frame(maxWidth: .infinity, maxHeight: .infinity)
++        .overlay(alignment: .bottom) { SensorStatus() }
+         .background(Color.paper.ignoresSafeArea())
+         .environment(\.colorScheme, .dark)
+         .statusBarHidden()

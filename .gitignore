@@ -1,0 +1,12 @@
+# Recordings are personal health data and never belong in this repository.
+*.csv
+*.fit
+*.zip
+*.json
+recordings/
+results/
+
+# Built files
+replay/build/
+__pycache__/
+.DS_Store
