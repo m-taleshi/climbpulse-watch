@@ -8,7 +8,9 @@ This is research software. It shows how close two devices are to each other in o
 
 ![Heart rate over three minutes: the phone, two watches, and a chest strap fall from about 150 to 100 beats per minute](docs/example.png)
 
-This example is the computed session of the tests, so it shows nobody's heart rate. In it, the watches follow 6 seconds later, and Polar always shows 4 beats per minute more than Garmin.
+![Three plots of the difference between the phone and each reference: about 0 for Garmin and the chest strap, about 4 beats per minute for Polar](docs/example-agreement.png)
+
+This example is the computed session of the tests, so it shows nobody's heart rate. In it, the watches follow 6 seconds later, and Polar always shows 4 beats per minute more than Garmin. The second figure shows how well the phone agrees with each of them.
 
 ## What you need
 
@@ -41,7 +43,7 @@ replay/build.sh ~/ClimbPulse                      # the heart-rate code of the a
 python3 tools/phone.py ~/recordings/2026-12-22    # raw recordings from the connected iPhone
 python3 tools/garmin.py ~/recordings/2026-12-22   # heart rate of a Garmin watch
 python3 tools/polar.py ~/recordings/2026-12-22    # heart rate of a Polar watch
-python3 tools/compare.py ~/recordings/2026-12-22  # differences, and one figure for each recording
+python3 tools/compare.py ~/recordings/2026-12-22  # differences, and a figure for each recording and for the day
 ```
 
 `compare.py` runs the app's own code again on every recording. So a change in the app can be checked with old recordings.
@@ -54,13 +56,16 @@ python3 tools/compare.py ~/recordings/2026-12-22  # differences, and one figure 
 | `phone/<time>.sensor.csv` | What a Bluetooth sensor sent meanwhile. Some watches connect without sending a heart rate, then it is 0 |
 | `watch/garmin.csv`, `watch/polar.csv` | Heart rate around the recordings, from the workout. Garmin also has values of the day |
 | `watch/original/` | The files of Garmin and Polar. They also hold your route and your profile, so never share them |
-| `results/<time>.png` | The figure. It can be drawn again at any time |
+| `results/<time>.png` | The heart rate over time. The figures can be drawn again at any time |
+| `results/agreement.png` | A Bland-Altman plot of all recordings of the day: the difference between the phone and each reference against the mean of both, one point for every 10 seconds |
 
 `clock` is always in seconds since 1970, `time` is the clock of the camera.
 
 ## Good to know
 
-- A watch smooths its heart rate and follows some seconds later. The table shows the difference at the same time, and with the delay that fits best.
+- A watch smooths its heart rate and follows some seconds later. The table shows the difference at the same time, and with the delay at which the differences vary least.
+- The limits of agreement describe the recordings of one day. The points of a recording depend on each other, so the limits say nothing about other people or other days.
+- A watch can lose the pulse during exercise and show a wrong heart rate for a while afterwards. Wear a second one, or count at the neck.
 - With two watches, it also shows how far they are from each other at the same time. When they disagree, the phone cannot be close to both.
 - The clocks of a phone and a watch can differ by about a second. Over Bluetooth there is only the clock of the phone.
 - `python3 -m unittest discover tests` checks the tools with a computed session.

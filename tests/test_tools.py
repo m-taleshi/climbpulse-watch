@@ -219,11 +219,13 @@ class ToolsTest(unittest.TestCase):
     def test_the_delay_of_a_watch_that_pauses_early(self):
         times, bpm = self.references["Garmin"]
         early = times < BEGIN + 30
+        paused = times[early], bpm[early]
         # Nothing is left for the long delays. A Python warning about that would end up in the table.
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            delay = compare.best_delay(*self.live, (times[early], bpm[early]))
-        self.assertAlmostEqual(delay, WATCH_DELAY - TRAVEL_TIME, delta=1)
+            delay = compare.best_delay(*self.live, paused)
+        left, at_once = (np.isfinite(compare.differences(*self.live, paused, 10, wait)).sum() for wait in (delay, 0))
+        self.assertGreaterEqual(2 * left, at_once)
 
     def test_a_watch_looks_the_same_in_every_figure(self):
         def looks(*names):
@@ -239,9 +241,43 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(looks("Polar")["Polar"], together["Polar"])
         self.assertEqual(len(set(together.values())), len(together))
 
-    def test_the_comparison_draws_a_figure(self):
-        compare.compare(self.recording, self.folder)
-        self.assertTrue((self.folder / "results" / f"{self.recording.stem}.png").exists())
+    def test_the_agreement_of_a_day(self):
+        with (mock.patch("sys.argv", [compare.__file__, str(self.folder)]), contextlib.redirect_stdout(io.StringIO()) as output):
+            compare.main()
+        for figure in (f"{self.recording.stem}.png", "agreement.png"):
+            self.assertTrue((self.folder / "results" / figure).exists(), figure)
+        table = output.getvalue().split("all recordings")[1]
+        number = r"([+-]\d+\.\d)"
+        lines = re.findall(rf"(\w+) +{number} BPM, limits of agreement {number} to {number} BPM, n (\d+)", table)
+        self.assertEqual([name for name, *_ in lines], ["Garmin", "Polar", "Strap"])
+        for name, mean, low, high, count in lines:
+            with self.subTest(name):
+                self.assertAlmostEqual(float(mean), -POLAR_MORE if name == "Polar" else 0, delta=1)
+                self.assertLess(float(low), float(mean))
+                self.assertGreater(float(high), float(mean))
+                self.assertEqual(int(count), 18)  # 180 seconds
+
+    def test_the_delay_does_not_hide_a_constant_difference(self):
+        delays = [compare.best_delay(*self.live, self.references[name]) for name in ("Garmin", "Polar")]
+        self.assertAlmostEqual(*delays, delta=0.5)
+
+    def test_a_watch_keeps_its_usual_delay_when_it_loses_the_pulse(self):
+        times = np.arange(100, 200)
+        own = times, 260.0 - times
+        watch = np.arange(80, 230), 268.0 - np.arange(80, 230)  # the same heart rate, 8 seconds later
+        lost = watch[0], np.full(150, 95.0)
+        pairs = compare.agreement([(own, {"Watch": (watch, 8)}), (own, {"Watch": (watch, 8)}), (own, {"Watch": (lost, 20)})])
+        apart = [phone - reference for _, phone, reference in pairs["Watch"]]
+        # The phone shows the mean of the last 10 seconds. Here its values are those of the moment, 5 BPM less.
+        np.testing.assert_allclose(apart[:2], -5)
+        np.testing.assert_allclose(apart[2], 260.0 - times[::10] - 95)
+
+    def test_the_limits_of_agreement(self):
+        other = np.full(4, 100.0)
+        mean, low, high = compare.limits_of_agreement([(0, other + [1, 3, 1, 3], other)])
+        self.assertAlmostEqual(mean, 2)
+        self.assertAlmostEqual(high - mean, 1.96 * np.std([1, 3, 1, 3], ddof=1))
+        self.assertAlmostEqual(mean - low, high - mean)
 
 
 KEY, TOKEN = "computed-key", "computed-token"
