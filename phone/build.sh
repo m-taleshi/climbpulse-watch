@@ -3,7 +3,8 @@
 #
 #     phone/build.sh [folder of ClimbPulse]      without one: ClimbPulse next to this repository
 #
-# It measures for 3 minutes, keeps the light of every camera frame, and listens to a Bluetooth heart-rate sensor.
+# It keeps the light of every camera frame, goes on when the finger slips for less than 3 seconds, and listens to a
+# Bluetooth heart-rate sensor. Choose the length of a recording with the timer on the Measure tab.
 # It takes the place of the normal app and keeps the saved measurements. To go back, run the normal app from Xcode.
 set -e
 here=${0:a:h}

@@ -9,7 +9,7 @@ app=${1:-$here/../../ClimbPulse}
 rm -rf $here/build && mkdir -p $here/build/app
 # From a copy, because a cloud drive can touch the files while they compile.
 cp $app/ClimbPulse/Capture/{ButterworthFilter,StairTestMethod,PPGProcessor,PulseReader,PulseRecorder}.swift \
-   $app/ClimbPulse/Models/{PPGSample,Measurement,Activity,ActivityTest,RecordingLabel,Comparison,MeasurementSummary}.swift $here/build/app/
+   $app/ClimbPulse/Models/*.swift $here/build/app/
 swiftc -O -suppress-warnings -swift-version 5 -default-isolation MainActor -o $here/build/replay $here/main.swift $here/build/app/*.swift
 changes=$(git -C $app status --porcelain -- ClimbPulse)
 echo "Built with ClimbPulse $(git -C $app rev-parse --short HEAD)${changes:+ and changes that are not committed yet}"
