@@ -1,33 +1,43 @@
 """Checks the tools with a computed session, so no recordings are needed.
 
-A pulse slows down after exercise. The phone sees it through a finger, a watch follows 6 seconds later, and a
-chest strap sends the time of every beat.
+A pulse slows down after exercise. The phone sees it through a finger, two watches follow 6 seconds later, and a
+chest strap sends the time of every beat. The accounts of the watches are computed too, so no key is needed.
 
     replay/build.sh
     python3 -m unittest discover tests
 """
 import contextlib
+import csv
 import datetime as dt
 import io
 import json
 import pathlib
+import re
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
+from time import tzset
+from unittest import mock
 
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "tools"))
+import account  # noqa: E402
 import compare  # noqa: E402
 import fit  # noqa: E402
 import garmin  # noqa: E402
+import polar  # noqa: E402
 import session  # noqa: E402
 
 BEGIN = dt.datetime(2026, 1, 5, 10, 0, tzinfo=dt.timezone.utc).timestamp()
 WATCH_DELAY = 6
+# How much more Polar shows than Garmin.
+POLAR_MORE = 4
 # Seconds that a beat needs from the heart to the finger.
 TRAVEL_TIME = 0.45
 
@@ -58,6 +68,14 @@ def fit_file(rates, intervals):
         five = [round(interval * 1000) for interval in intervals[i:i + 5]]
         body += bytes([1]) + struct.pack("<5H", *five, *[0xFFFF] * (5 - len(five)))
     return struct.pack("<BBHI4sH", 14, 0x20, 2132, len(body), b".FIT", 0) + body + b"\0\0"
+
+
+def zipped(activity):
+    """An activity file as Garmin sends it."""
+    file = io.BytesIO()
+    with zipfile.ZipFile(file, "w") as archive:
+        archive.writestr("1_ACTIVITY.fit", activity)
+    return file.getvalue()
 
 
 def write_phone(folder, beats):
@@ -93,13 +111,16 @@ class ToolsTest(unittest.TestCase):
 
         cls.rates = [(BEGIN + second, heart_rate(second - WATCH_DELAY)) for second in range(-60, 240)]
         cls.intervals = np.diff(beats)
-        original = cls.folder / "watch/original"
+        original = cls.folder / "watch/original/garmin"
         original.mkdir(parents=True)
-        with zipfile.ZipFile(original / "1.zip", "w") as archive:
-            archive.writestr("1_ACTIVITY.fit", fit_file(cls.rates, cls.intervals))
+        (original / "1.zip").write_bytes(zipped(fit_file(cls.rates, cls.intervals)))
         day = [[(BEGIN + 60 * minute) * 1000, 70] for minute in range(-120, 121, 2)] + [[(BEGIN + 60) * 1000, None]]
         (original / "day.json").write_text(json.dumps({"userProfilePK": 1, "heartRateValues": day}))
         garmin.save_heart_rate(cls.folder)
+        original = cls.folder / "watch/original/polar"
+        original.mkdir(parents=True)
+        (original / "A.fit").write_bytes(fit_file([(time, bpm + POLAR_MORE) for time, bpm in cls.rates], []))
+        account.save_heart_rate(cls.folder, "polar")
 
         cls.phone = compare.read_phone(cls.recording)
         live, _ = compare.replay(cls.recording)
@@ -107,15 +128,15 @@ class ToolsTest(unittest.TestCase):
         cls.references, cls.beats = compare.read_references(cls.folder, cls.recording)
 
     def test_activity_file_is_read_back(self):
-        rates, intervals = fit.read(self.folder / "watch/original/1.zip")
+        rates, intervals = fit.read(self.folder / "watch/original/garmin/1.zip")
         self.assertEqual(rates, [(int(time), round(bpm)) for time, bpm in self.rates])
         np.testing.assert_allclose(intervals, self.intervals, atol=0.00051)
 
     def test_only_the_heart_rate_around_the_recording_is_kept(self):
-        text = (self.folder / "watch/heart-rate.csv").read_text()
+        text = (self.folder / "watch/garmin.csv").read_text()
         self.assertEqual(text.splitlines()[0], "clock,bpm,source")
-        self.assertEqual(len(compare.read_heart_rate(self.folder, "activity")), len(self.rates))
-        day = compare.read_heart_rate(self.folder, "day")
+        self.assertEqual(len(compare.read_heart_rate(self.folder, "activity")["Garmin"]), len(self.rates))
+        day = compare.read_heart_rate(self.folder, "day")["Garmin"]
         self.assertEqual(len(day), 10)
         self.assertTrue(all(abs(clock - session.saved_at(self.recording)) < 600 for clock, _ in day))
 
@@ -126,7 +147,7 @@ class ToolsTest(unittest.TestCase):
         shown = np.isfinite(self.live[1])
         self.assertGreater(shown.mean(), 0.95)
         times, bpm = self.live[0][shown], self.live[1][shown]
-        reference = self.references["watch, activity file"]
+        reference = self.references["Garmin"]
         delay = compare.best_delay(times, bpm, reference)
         self.assertAlmostEqual(delay, WATCH_DELAY - TRAVEL_TIME, delta=1)
         self.assertLess(abs(compare.differences(times, bpm, reference, 10, delay)).mean(), 1.5)
@@ -145,15 +166,210 @@ class ToolsTest(unittest.TestCase):
         recording, = session.recordings(paused)
         recording.with_name(recording.name.replace(".csv", ".sensor.csv")).unlink()
         (paused / "watch").mkdir()
-        (paused / "watch/heart-rate.csv").write_text(f"clock,bpm,source\n{BEGIN - 60},150,activity\n{BEGIN + 60},75,day\n")
+        (paused / "watch/garmin.csv").write_text(f"clock,bpm,source\n{BEGIN - 60},150,activity\n{BEGIN + 60},75,day\n")
         with contextlib.redirect_stdout(io.StringIO()) as output:
             compare.compare(recording, paused)
         self.assertIn("no heart rate during this recording", output.getvalue())
         self.assertRegex(output.getvalue(), r"values of the day: \d\d:\d\d 75")
 
+    def test_a_pause_of_one_watch_does_not_stop_the_other(self):
+        paused = pathlib.Path(self.temporary.name) / "2026-01-07"
+        shutil.copytree(self.folder / "phone", paused / "phone")
+        shutil.copytree(self.folder / "watch", paused / "watch")
+        # The app measures from second 8. Garmin pauses three seconds later.
+        rows = "".join(f"{BEGIN + second},140,activity\n" for second in range(-60, 12))
+        (paused / "watch/garmin.csv").write_text(f"clock,bpm,source\n{rows}{BEGIN + 60},75,day\n")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            compare.compare(*session.recordings(paused), paused)
+        self.assertIn("Garmin: no heart rate during this recording", output.getvalue())
+        self.assertRegex(output.getvalue(), r"Garmin: only the values of the day: \d\d:\d\d 75")
+        self.assertRegex(output.getvalue(), r"Polar: \d+ to \d+ BPM")
+
+    def test_a_recording_without_a_heart_rate_is_reported(self):
+        live, results = compare.replay(self.recording)
+        nothing = [(moment, np.nan, "") for moment, _, _ in live]
+        with (mock.patch.object(compare, "replay", return_value=(nothing, results)),
+              contextlib.redirect_stdout(io.StringIO()) as output):
+            compare.compare(self.recording, self.folder)
+        self.assertIn("Garmin: nothing to compare", output.getvalue())
+
+    def test_the_references_are_compared_with_each_other(self):
+        live, results = compare.replay(self.recording)
+        # The app shows no heart rate in the first minute.
+        late = [(moment, np.nan, "") for moment, _, _ in live[:60]] + live[60:]
+        with (mock.patch.object(compare, "replay", return_value=(late, results)),
+              contextlib.redirect_stdout(io.StringIO()) as output):
+            compare.compare(self.recording, self.folder)
+        pairs = dict(re.findall(r"(\w+ minus \w+), 10 s +\| same time: (.*)", output.getvalue()))
+        self.assertEqual(list(pairs), ["Garmin minus Polar", "Garmin minus Strap", "Polar minus Strap"])
+        more = f"{POLAR_MORE}.0"
+        self.assertEqual(pairs["Garmin minus Polar"], f"mean error {more}, bias -{more}, largest {more} BPM, n {len(live) - 60}")
+        self.assertNotIn("only the values of the day", output.getvalue())
+
+    def test_a_watch_is_read_like_the_app_as_the_mean_of_10_seconds(self):
+        seconds = np.arange(100)
+        rising = seconds, 60 + seconds
+        np.testing.assert_allclose(compare.live_means(rising, [30, 50]), [60 + 25, 60 + 45])
+
+    def test_a_pause_of_a_watch_has_no_heart_rate(self):
+        seconds = np.array([second for second in range(200) if not 50 <= second < 150])
+        means = compare.live_means((seconds, 60 + seconds), [50, 60, 100, 150, 160])
+        np.testing.assert_array_equal(np.isfinite(means), [True, False, False, False, True])
+
+    def test_the_delay_of_a_watch_that_pauses_early(self):
+        times, bpm = self.references["Garmin"]
+        early = times < BEGIN + 30
+        # Nothing is left for the long delays. A Python warning about that would end up in the table.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            delay = compare.best_delay(*self.live, (times[early], bpm[early]))
+        self.assertAlmostEqual(delay, WATCH_DELAY - TRAVEL_TIME, delta=1)
+
+    def test_a_watch_looks_the_same_in_every_figure(self):
+        def looks(*names):
+            with mock.patch.object(compare.plt, "close"):  # so that the figure can still be read
+                compare.draw(self.folder / "results/looks.png", self.live, self.beats["Strap"],
+                             {name: self.references[name] for name in names})
+            lines = compare.plt.gca().lines
+            compare.plt.close()
+            return {line.get_label(): (line.get_color(), line.get_linestyle()) for line in lines}
+
+        together = looks("Garmin", "Polar", "Strap")
+        self.assertEqual(looks("Garmin")["Garmin"], together["Garmin"])
+        self.assertEqual(looks("Polar")["Polar"], together["Polar"])
+        self.assertEqual(len(set(together.values())), len(together))
+
     def test_the_comparison_draws_a_figure(self):
         compare.compare(self.recording, self.folder)
         self.assertTrue((self.folder / "results" / f"{self.recording.stem}.png").exists())
+
+
+KEY, TOKEN = "computed-key", "computed-token"
+GARMIN, POLAR = "https://personal.connectapi.garmin.com", "https://www.polaraccesslink.com"
+
+
+def run(tool, folder, answers):
+    """Runs a tool with computed answers {"GET address": body} in the place of the Keychain and the network.
+
+    Returns what it prints, and every process that it starts as (arguments, standard input).
+    """
+    processes = []
+
+    def start(arguments, input=b"", **_):
+        processes.append((arguments, input.decode()))
+        if arguments[0] == "security":
+            # The key was saved as the top of the tool says.
+            is_saved = f'-a {arguments[3]} -s "{arguments[5]}" -w' in tool.__doc__
+            return subprocess.CompletedProcess(arguments, 0, stdout=KEY + "\n" if is_saved else "")
+        config = dict(re.findall('(request|url) = "(.*)"', input.decode()))
+        asked = f"{config['request']} {config['url']}"
+        answer = answers[asked] + b"\n200" if asked in answers else b"\n404"
+        return subprocess.CompletedProcess(arguments, 0, stdout=answer)
+
+    with (mock.patch("subprocess.run", start), mock.patch("sys.argv", [tool.__file__, str(folder)]),
+          contextlib.redirect_stdout(io.StringIO()) as output):
+        tool.main()
+    return output.getvalue(), processes
+
+
+def garmin_answers(activity):
+    """One activity on 5 January, and a value every two minutes."""
+    day = [[(BEGIN + 60 * minute) * 1000, 70] for minute in range(-120, 121, 2)]
+    return {
+        f"POST {GARMIN}/personalapitoken-service/personal-api/personal-api-key/token": TOKEN.encode(),
+        f"GET {GARMIN}/wellness-service/wellness/dailyHeartRate?date=2026-01-05": json.dumps({"heartRateValues": day}).encode(),
+        f"GET {GARMIN}/activitylist-service/activities/search/activities?start=0&limit=20&startDate=2026-01-05&endDate=2026-01-05":
+            json.dumps([{"activityId": 1}]).encode(),
+        f"GET {GARMIN}/download-service/files/activity/1": zipped(activity),
+    }
+
+
+def polar_answers(activity, **workouts):
+    """Workouts as name=(time on the watch, how many minutes it is ahead of UTC). All of them have the same file."""
+    listed = [{"id": name, "start_time": start, "start_time_utc_offset": ahead, "sport": "OTHER"}
+              for name, (start, ahead) in workouts.items()]
+    return {f"GET {POLAR}/v3/exercises": json.dumps(listed).encode(),
+            **{f"GET {POLAR}/v3/exercises/{name}/fit": activity for name in workouts}}
+
+
+class AccountTest(unittest.TestCase):
+    """The computer is in Athens, two hours ahead of UTC."""
+
+    def setUp(self):
+        athens = mock.patch.dict("os.environ", TZ="Europe/Athens")
+        athens.start()
+        tzset()
+        self.addCleanup(tzset)
+        self.addCleanup(athens.stop)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = pathlib.Path(temporary.name) / "2026-01-05"
+        # A recording of 15 minutes. Its name is the end.
+        (self.folder / "phone").mkdir(parents=True)
+        (self.folder / "phone/2026-01-05T10-15-00Z.csv").write_text("finished,70,Good,180,single\ntime,red\n1000,1\n1900,1")
+        # Three hours of activity, beginning an hour before the recording.
+        self.activity = fit_file([(BEGIN + second, 70) for second in range(-3600, 7200)], [])
+        self.accounts = {garmin: garmin_answers(self.activity),
+                         polar: polar_answers(self.activity, one=("2026-01-05T11:00:00", 120))}
+
+    def test_polar_takes_the_workouts_of_the_day(self):
+        printed, _ = run(polar, self.folder, polar_answers(
+            self.activity,
+            athens=("2026-01-05T12:00:00", 120),
+            new_york=("2026-01-04T17:01:00", -300),  # 00:01 in Athens
+            new_york_later=("2026-01-05T17:01:00", -300),  # 00:01 in Athens, on the next day
+            tokyo=("2026-01-05T06:59:00", 540),  # 23:59 in Athens, on the day before
+        ))
+        files = {file.name for file in (self.folder / "watch/original/polar").iterdir()}
+        self.assertEqual(files, {"athens.fit", "new_york.fit"})
+        self.assertIn("workout: 2026-01-05 12:00:00 OTHER\nworkout: 2026-01-05 00:01:00 OTHER\n", printed)
+
+    def test_a_day_without_a_workout(self):
+        printed, _ = run(polar, self.folder, polar_answers(self.activity, other=("2026-01-04T12:00:00", 120)))
+        self.assertIn("No workout on this day yet", printed)
+        self.assertEqual((self.folder / "watch/polar.csv").read_text().split(), ["clock,bpm,source"])
+
+    def test_a_refused_request_ends_the_tool(self):
+        with self.assertRaisesRegex(SystemExit, "Polar answered 404 to /v3/exercises"):
+            run(polar, self.folder, {})
+
+    def test_a_download_that_breaks_off_ends_the_tool(self):
+        # The server began with the code 200, then the connection broke off.
+        half = subprocess.CompletedProcess("curl", 18, stdout=self.activity[:1000] + b"\n200")
+        with mock.patch("subprocess.run", return_value=half), self.assertRaisesRegex(SystemExit, "connection to Polar failed"):
+            account.request("polar", POLAR, [])
+
+    def test_the_headers_of_every_request(self):
+        expected = {
+            garmin: [f"Authorization: ApiKey {KEY}"] + 3 * [f"Authorization: Bearer {TOKEN}"],
+            polar: [f"Authorization: Bearer {KEY}", "Accept: application/json", f"Authorization: Bearer {KEY}", "Accept: */*"],
+        }
+        for tool, headers in expected.items():
+            with self.subTest(tool.__name__):
+                _, processes = run(tool, self.folder, self.accounts[tool])
+                self.assertEqual(re.findall('header = "(.*)"', "\n".join(given for _, given in processes)), headers)
+
+    def test_the_key_is_never_an_argument_of_a_process(self):
+        for tool, answers in self.accounts.items():
+            with self.subTest(tool.__name__):
+                _, processes = run(tool, self.folder, answers)
+                self.assertTrue(any(KEY in given for _, given in processes))
+                for arguments, _ in processes:
+                    self.assertNotIn(KEY, " ".join(arguments))
+                    self.assertNotIn(TOKEN, " ".join(arguments))
+
+    def test_a_lost_pulse_is_not_a_heart_rate_of_0(self):
+        run(polar, self.folder, polar_answers(fit_file([(BEGIN, 0), (BEGIN + 1, 70)], []), one=("2026-01-05T12:00:00", 120)))
+        self.assertEqual(compare.read_heart_rate(self.folder, "activity"), {"Polar": [(BEGIN + 1, 70)]})
+
+    def test_only_values_around_the_recordings_are_kept(self):
+        for tool, answers in self.accounts.items():
+            with self.subTest(tool.__name__):
+                run(tool, self.folder, answers)
+                rows = csv.DictReader((self.folder / f"watch/{tool.__name__}.csv").read_text().splitlines())
+                clocks = [float(row["clock"]) for row in rows]
+                # From the beginning of the recording to ten minutes after its end.
+                self.assertEqual((min(clocks), max(clocks)), (BEGIN, BEGIN + 900 + 599))
 
 
 if __name__ == "__main__":

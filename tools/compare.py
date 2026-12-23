@@ -1,4 +1,4 @@
-"""Compares the heart rate of the phone with a watch or a chest strap, for every recording of one day.
+"""Compares the heart rate of the phone with watches or a chest strap, for every recording of one day.
 
     python3 tools/compare.py recordings/2026-12-22
 
@@ -6,6 +6,7 @@ Prints the differences and draws one figure for each recording in the folder res
 """
 import csv
 import datetime as dt
+import itertools
 import pathlib
 import subprocess
 import sys
@@ -43,18 +44,19 @@ def read_phone(path):
 
 
 def read_heart_rate(folder, source):
-    """What tools/garmin.py saved: the values of the "activity" or of the "day", as (time, bpm)."""
-    file = folder / "watch/heart-rate.csv"
-    rows = csv.DictReader(file.read_text().splitlines()) if file.exists() else []
-    return [(float(row["clock"]), float(row["bpm"])) for row in rows if row["source"] == source]
+    """The "activity" or the "day" of every watch, as {name: [(time, bpm)]}. The file garmin.csv gives the name "Garmin"."""
+    watches = {}
+    for file in sorted(folder.glob("watch/*.csv")):
+        rows = csv.DictReader(file.read_text().splitlines())
+        watches[file.stem.title()] = [(float(row["clock"]), float(row["bpm"])) for row in rows if row["source"] == source]
+    return watches
 
 
 def read_references(folder, recording):
     """Every reference as {name: (times, bpm)}, and the times of its beats as {name: times} if it sends them."""
     rates, beats = {}, {}
-    activity = read_heart_rate(folder, "activity")
-    if activity:
-        rates["watch, activity file"] = tuple(np.array(activity).T)
+    for name, activity in read_heart_rate(folder, "activity").items():
+        rates[name] = tuple(np.reshape(activity, (-1, 2)).T)
     file = recording.with_name(recording.name.replace(".csv", ".sensor.csv"))
     rows = list(csv.DictReader(file.read_text().splitlines())) if file.exists() else []
     for name in sorted({row["sensor"] for row in rows}):
@@ -115,8 +117,8 @@ def beat_times(clock, light, live):
 def mean_heart_rate(times, values, end, seconds):
     """The mean of a reference over the seconds before a time. Nothing if it has no values there."""
     moments = np.arange(end - seconds, end, 0.5) + 0.25
-    inside = (times > moments[0] - 3) & (times < moments[-1] + 3)
-    if inside.sum() < 2 or times[0] > moments[0] + 2 or times[-1] < moments[-1] - 2:
+    near = times[(times > moments[0] - 3) & (times < moments[-1] + 3)]
+    if len(near) < 2 or near[0] > moments[0] + 2 or near[-1] < moments[-1] - 2:
         return np.nan
     return np.interp(moments, times, values).mean()
 
@@ -129,8 +131,10 @@ def differences(times, bpm, reference, seconds, delay=0):
 def best_delay(times, bpm, reference):
     """A watch smooths its heart rate, so it follows some seconds later. The delay with the smallest differences."""
     delays = np.arange(0, 20.5, 0.5)
-    errors = [np.nanmean(abs(differences(times, bpm, reference, LIVE_SECONDS, delay))) for delay in delays]
-    return delays[int(np.nanargmin(errors))]
+    apart = [abs(differences(times, bpm, reference, LIVE_SECONDS, delay)) for delay in delays]
+    # A watch that pauses early has no values left for the long delays.
+    errors = [np.nanmean(row) if np.isfinite(row).any() else np.inf for row in apart]
+    return delays[int(np.argmin(errors))]
 
 
 def match_beats(phone, reference):
@@ -152,6 +156,35 @@ def summary(errors):
     return f"mean error {np.mean(abs(errors)):.1f}, bias {np.mean(errors):+.1f}, largest {np.max(abs(errors)):.1f} BPM, n {len(errors)}"
 
 
+def drop_paused(rates, folder, begin, end):
+    """Takes out every reference without a heart rate during the recording, and says what its watch has instead."""
+    for name, (times, _) in list(rates.items()):
+        # Auto Pause comes some seconds after you sit down. The few values before it are not enough to compare.
+        if not ((times > begin + LIVE_SECONDS) & (times < end - LIVE_SECONDS)).any():
+            print(f"  {name}: no heart rate during this recording. Was a workout running, and not paused?")
+            del rates[name]
+    for name, day in read_heart_rate(folder, "day").items():
+        near = [f"{dt.datetime.fromtimestamp(clock):%H:%M} {bpm:.0f}" for clock, bpm in day if begin - 90 < clock < end + 90]
+        if near and name not in rates:
+            print(f"  {name}: only the values of the day: {', '.join(near)}")
+
+
+def live_means(reference, moments):
+    """A reference as the app would show it at these moments: the mean of the last 10 seconds."""
+    return np.array([mean_heart_rate(*reference, moment, LIVE_SECONDS) for moment in moments])
+
+
+def compare_references(rates, moments):
+    """How far the references are from each other, at the moments when the phone shows a heart rate.
+
+    It is the yardstick for the phone: when two watches disagree, the phone cannot be close to both.
+    """
+    means = {name: live_means(reference, moments) for name, reference in rates.items()}
+    for one, other in itertools.combinations(means, 2):
+        pair = f"{one} minus {other}, 10 s"
+        print(f"  {pair:39s} | same time: {summary(means[one] - means[other])}")
+
+
 def compare(path, folder):
     phone = read_phone(path)
     print(f"\n{path.name}  app: {' '.join(phone['result'][:3])}")
@@ -161,24 +194,20 @@ def compare(path, folder):
         print("  shorter than 30 seconds")
         return
     measured = phone["clock"][phone["measuring"]]
-    for name, (times, _) in list(rates.items()):
-        if not ((times > measured[0]) & (times < measured[-1])).any():
-            print(f"  {name}: no heart rate during this recording. Was the activity paused?")
-            del rates[name]
+    drop_paused(rates, folder, measured[0], measured[-1])
     if not rates:
-        near = [f"{dt.datetime.fromtimestamp(clock):%H:%M} {bpm:.0f}" for clock, bpm in read_heart_rate(folder, "day")
-                if measured[0] - 90 < clock < measured[-1] + 90]
-        print("  only the watch's values of the day:", ", ".join(near) or "none")
+        print("  nothing to compare the phone with")
 
     live = np.array([time + phone["shift"] for time, _, _ in live]), np.array([bpm for _, bpm, _ in live])
     ends = np.array([time + phone["shift"] for time, _, _ in results])
     shown = np.isfinite(live[1])
     print(f"  live heart rate in {shown.mean():.0%} of the seconds")
     for name, (times, bpm) in rates.items():
-        if not shown.any():
-            break
         inside = (times > ends[0] - 40) & (times < ends[-1] + 25)
         reference = times[inside], bpm[inside]
+        if np.isnan(differences(*live, reference, LIVE_SECONDS)).all():
+            print(f"  {name}: nothing to compare at the same time")
+            continue
         delay = best_delay(live[0][shown], live[1][shown], reference)
         print(f"  {name}: {reference[1].min():.0f} to {reference[1].max():.0f} BPM, best fit {delay:.1f} s later than the phone")
         for label, moments, values, seconds in (
@@ -189,6 +218,7 @@ def compare(path, folder):
             ok = np.isfinite(values)
             at_once, later = (summary(differences(moments[ok], values[ok], reference, seconds, wait)) for wait in (0, delay))
             print(f"    {label:26s} {ok.mean():4.0%} shown | same time: {at_once} | with the delay: {later}")
+    compare_references(rates, live[0][shown])
 
     own = beat_times(measured, phone["red"][phone["measuring"]], live)
     for name, times in beats.items():
@@ -203,7 +233,11 @@ def compare(path, folder):
 # The figure
 
 INK, QUIET, GRID = "#1f2328", "#656d76", "#e6e8eb"
-PHONE, REFERENCE = "#f47230", "#257de0"
+PHONE = "#f47230"
+# A watch looks the same in every figure. Bluetooth sensors share a color and differ by their line.
+# All colors are far enough apart for color-blind readers too.
+WATCHES = {"Garmin": ("#257de0", "-"), "Polar": ("#a4308f", "--")}
+SENSORS = [("#17693a", ":"), ("#17693a", "-.")]
 
 
 def draw(file, live, beats, rates):
@@ -214,10 +248,12 @@ def draw(file, live, beats, rates):
     usual = np.abs(between / expected - 1) < 0.35  # without a missed beat
     axis.plot(middle[usual] - start, 60 / between[usual], ".", color=PHONE, alpha=0.25, markersize=4, label="phone, every beat")
     axis.plot(live[0] - start, live[1], color=PHONE, linewidth=2, label="phone, live in the app")
-    for (name, (times, bpm)), style in zip(rates.items(), ("-", "--", ":")):
+    sensors = itertools.cycle(SENSORS)
+    for name, (times, bpm) in rates.items():
+        color, line = WATCHES.get(name) or next(sensors)
         inside = (times > start - 5) & (times < live[0][-1] + 5)
         if inside.any():
-            axis.plot(times[inside] - start, bpm[inside], style, color=REFERENCE, linewidth=2, label=name)
+            axis.plot(times[inside] - start, bpm[inside], line, color=color, linewidth=2, label=name)
     axis.set_xlabel("seconds", color=QUIET)
     axis.set_ylabel("beats per minute", color=QUIET)
     axis.set_title(f"{dt.datetime.fromtimestamp(start):%d.%m.%Y, %H:%M}", loc="left", color=INK)
