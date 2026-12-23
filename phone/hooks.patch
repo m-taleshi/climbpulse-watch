@@ -19,22 +19,15 @@
              timestamp: sampleBuffer.presentationTimeStamp.seconds,
 --- a/ClimbPulse/Capture/PulseRecorder.swift
 +++ b/ClimbPulse/Capture/PulseRecorder.swift
-@@ -29,13 +29,13 @@
-     }
-     
-     /// Seconds that are measured once the pulse is found.
--    static let duration: TimeInterval = 30
-+    static let duration: TimeInterval = 180
-     /// Seconds after which a measurement can be ended early.
-     static let shortestDuration: TimeInterval = 10
+@@ -33,7 +33,7 @@
      /// Seconds after which the recording gives up on finding a finger, and then on finding its pulse.
      static let searchLimit: TimeInterval = 45
      /// Seconds without a finger, or without a frame, after which the recording starts over.
 -    static let longestGap: TimeInterval = 0.5
 +    static let longestGap: TimeInterval = 3
-     
-     let userId: String
-     /// The stage of a guided test. Nil for a single measurement.
+     /// Seconds that are read at once. The beat count expects one steady rate, and a heart that slows
+     /// down after an activity does not keep one for much longer.
+     static let stretch: TimeInterval = 30
 --- a/ClimbPulse/Capture/RecordingSession.swift
 +++ b/ClimbPulse/Capture/RecordingSession.swift
 @@ -69,12 +69,16 @@

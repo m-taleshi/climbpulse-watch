@@ -29,9 +29,9 @@ A Garmin or Polar watch also needs a key of your account. The top of [garmin.py]
 
 ## Record
 
-1. Install the test version on the iPhone with `phone/build.sh ~/ClimbPulse`. It measures for 3 minutes instead of 30 seconds, keeps the light of every camera frame, and listens to a Bluetooth sensor.
+1. Install the test version on the iPhone with `phone/build.sh ~/ClimbPulse`. It keeps the light of every camera frame, and listens to a Bluetooth sensor. With the timer at the top of the Measure tab, choose to record 3 minutes.
 2. Wear a watch on each wrist, or only one, snug and a finger's width above the wrist bone. Start a workout on every watch and leave it running until the end. Without one, a watch only stores a value every few minutes. Choose one without Auto Pause, such as Cardio, because you sit still while the phone records.
-3. Record with the phone while you sit still, before and right after the exercise. Movement disturbs the light in the finger. To count by hand as well, count the beats at your neck from 150 to 135 seconds left, and write the number down.
+3. Record with the phone while you sit still, before and right after the exercise. Movement disturbs the light in the finger. To count by hand as well, count the beats at your neck from 2:30 to 2:15 left, and write the number down.
 4. Save the workout on every watch, and sync it with Garmin Connect or Polar Flow.
 
 ## Compare
