@@ -4,7 +4,11 @@ Tools to record a pulse with [ClimbPulse](https://github.com/m-taleshi/ClimbPuls
 
 This is research software. It shows how close two devices are to each other in one session. It does not prove that either of them is right.
 
-**Recordings are personal health data. Keep them outside of this repository.** Git ignores their file types here.
+**This repository holds the tools and an example result, and no recordings.** Recordings are personal health data. Keep them on your computer or in a separate private repository. Git ignores their file types here.
+
+![Heart rate over three minutes: the phone, two watches, and a chest strap fall from about 150 to 100 beats per minute](docs/example.png)
+
+This example is the computed session of the tests, so it shows nobody's heart rate. In it, the watches follow 6 seconds later, and Polar always shows 4 beats per minute more than Garmin.
 
 ## What you need
 
