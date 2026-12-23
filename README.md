@@ -17,12 +17,13 @@ This is research software. It shows how close two devices are to each other in o
 | Garmin watch, activity | About one heart rate a second | The curve over time |
 | Chest strap with Bluetooth, such as Polar H10 | Heart rate and the time between beats | Every beat, also after exercise |
 | Watch that broadcasts its heart rate over Bluetooth | Heart rate | The curve over time, on the clock of the phone |
+| Two fingers on the neck | A count for 15 seconds, times four | Which one is right when phone and watch disagree |
 
 ## Record
 
 1. Install the test version on the iPhone with `phone/build.sh ~/ClimbPulse`. It measures for 3 minutes instead of 30 seconds, keeps the light of every camera frame, and listens to a Bluetooth sensor.
 2. Start an activity on the watch and leave it running until the end. Without one, Garmin only keeps a value every two minutes. Choose one without Auto Pause, such as Cardio, because you sit still while the phone records.
-3. Record with the phone while you sit still, before and right after the exercise. Movement disturbs the light in the finger.
+3. Record with the phone while you sit still, before and right after the exercise. Movement disturbs the light in the finger. To count by hand as well, count the beats at your neck from 150 to 135 seconds left, and write the number down.
 4. Save the activity and open Garmin Connect, so that it syncs.
 
 ## Compare
