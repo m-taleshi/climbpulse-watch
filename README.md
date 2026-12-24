@@ -79,7 +79,7 @@ python3 tools/polar.py recordings/2026-12-24    # heart rate of a Polar watch
 python3 tools/compare.py recordings/2026-12-24
 ```
 
-Recordings are personal health data, so git ignores `recordings/`. To share a day, copy its `phone` folder and the `.csv` files of its `watch` folder to `data/`. Never copy `watch/original`.
+Recordings are personal health data, so git ignores `recordings/`. To share a day, copy its `phone` folder and the `.csv` files of its `watch` folder to `data/`. Never copy `watch/original`. Before you commit, run `python3 tools/check_private.py`. It looks for keys and private files, also in older versions, and GitHub runs it on every pull request.
 
 `compare.py` runs the app's own code again on every recording. So a change in the app can be checked with old recordings.
 
