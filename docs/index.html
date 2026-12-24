@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>climbpulse-watch | One pulse. Three devices. Do they agree?</title>
+  <meta name="description" content="Open-source tools to record your pulse with an iPhone and a Garmin or Polar watch at the same time, and to see how close they are. With sample data.">
+  <meta name="theme-color" content="#5b080b">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="One pulse. Three devices. Do they agree?">
+  <meta property="og:description" content="Open-source tools to record your pulse with a phone and a watch at the same time, and to put every heart rate on one clock.">
+  <meta property="og:url" content="https://m-taleshi.github.io/climbpulse-watch/">
+  <meta property="og:image" content="https://m-taleshi.github.io/climbpulse-watch/media/card.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Three large numbers on glowing red light: the phone shows 154, the Polar 155 and the Garmin 94 beats per minute.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://m-taleshi.github.io/climbpulse-watch/">
+  <link rel="icon" href="media/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/big-shoulders-bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <style>
+    @font-face { font-family: "Big Shoulders"; src: url(fonts/big-shoulders-bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+    @font-face { font-family: Geist; src: url(fonts/geist.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+    @font-face { font-family: "Geist Mono"; src: url(fonts/geist-mono.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+
+    :root {
+      color-scheme: light dark;
+      --paper: #f7f5f5; --ink: #1d0a0d; --soft: #68545a; --line: #dfd5d6; --red: #d5160d;
+      --night: #140507; --pale: #fff3ee; --pale-soft: #d9b3ac; --pale-line: #ffffff24;
+      /* The devices. Far enough apart for color-blind readers, on the light and on the dark. */
+      --phone: #d8250f; --polar: #0b8f86; --garmin: #5b55d6;
+      --display: "Big Shoulders", "DIN Condensed", "Bahnschrift Condensed", "Roboto Condensed", Impact, sans-serif;
+      --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --side: clamp(20px, 4.5vw, 72px);
+    }
+    .night { --phone: #ff5a3c; --polar: #16b0a2; --garmin: #a07cf5; color-scheme: dark; background: var(--night); color: var(--pale); }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #1b0a0d; --ink: #fff3ee; --soft: #cfb0ab; --line: #4a282d; --red: #ff5a3c; --phone: #ff5a3c; --polar: #16b0a2; --garmin: #a07cf5; }
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+    /* Safari shows the ground of the page behind the clock and below the end. */
+    body { margin: 0; overflow-wrap: break-word; background: #5b080b; color: var(--ink); font: 1.0625rem/1.6 Geist, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { background: var(--paper); }
+    h1, h2, .display { margin: 0; font-family: var(--display); font-weight: 700; line-height: .92; letter-spacing: -.01em; text-wrap: balance; }
+    h2 { font-size: clamp(3rem, 1.7rem + 4.6vw, 6rem); }
+    h3 { margin: 0; font-size: 1.25rem; font-weight: 640; line-height: 1.25; letter-spacing: -.012em; }
+    p, dl, dd, ol, ul, figure, fieldset { margin: 0; padding: 0; }
+    p { text-wrap: pretty; }
+    ol, ul { list-style: none; }
+    fieldset { border: 0; min-width: 0; }
+    a { color: inherit; text-decoration-color: var(--red); text-decoration-thickness: 2px; text-underline-offset: .24em; }
+    a:hover { text-decoration-thickness: 4px; }
+    .night a, .inside a { text-decoration-color: currentColor; }
+    :focus-visible { outline: 3px solid var(--red); outline-offset: 4px; border-radius: 4px; }
+    .night :focus-visible, .inside :focus-visible { outline-color: #fff; }
+    ::selection { background: var(--red); color: #fff; }
+    svg, canvas, img { display: block; }
+    code { font: .92em var(--mono); }
+    .wrap { width: min(1280px, 100% - 2 * var(--side)); margin-inline: auto; }
+    [hidden] { display: none !important; }
+    .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .skip { position: absolute; left: 16px; top: -90px; z-index: 3; padding: 12px 18px; background: #fff; color: #1d0a0d; }
+    .skip:focus { top: 12px; }
+
+    .button { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 12px 24px; border: 2px solid currentColor; border-radius: 6px; background: none; color: inherit; font: 640 1.0625rem/1.2 Geist, system-ui, sans-serif; text-decoration: none; cursor: pointer; transition: transform .16s ease-out, background-color .16s, color .16s; }
+    .button:active { transform: scale(.97); }
+    .button:hover { background: var(--ink); color: var(--paper); }
+    .button.full { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+    .button.full:hover { background: var(--red); border-color: var(--red); color: #fff; }
+    .night .button:hover, .night .button.full { background: var(--pale); border-color: var(--pale); color: var(--night); }
+    .night .button.full:hover { background: none; color: var(--pale); }
+    .button.small { min-height: 44px; min-width: 92px; padding: 8px 18px; font-size: 1rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+
+    /* What the camera sees: red light that comes through a fingertip. A shader draws it, this gradient is there without one. */
+    .hero { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: max(100svh, 600px); overflow: hidden; background: radial-gradient(74% 66% at 56% 44%, #f0381f 0, #cf170f 36%, #880a0c 68%, #4d070a 100%); }
+    .glow { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; }
+    .hero::after { content: ""; position: absolute; inset: auto 0 0; z-index: -1; height: 46%; background: linear-gradient(#14050700, #140507d9 74%, var(--night)); }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 28px; padding-block: 16px; }
+    .brand { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 640; text-decoration: none; }
+    .disc { width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 60% 36%, #ffe3d6, #ff7a55 45%, #ff4a2a); box-shadow: 0 0 0 2.5px #fff3ee; }
+    nav { display: flex; gap: clamp(18px, 2.4vw, 34px); }
+    nav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+    nav a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+    .stage { margin-block: auto; padding-block: 8px; }
+    h1 { font-size: min(5.9vw, 82.5px); white-space: nowrap; }
+    h1 span { display: inline-block; }
+    .now { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: clamp(10px, 2svh, 24px); }
+    .now::after { content: ""; position: absolute; z-index: -1; inset: 70% -50vw auto; height: 100vh; background: linear-gradient(#14050700, #1405075c 100px); }
+    .now div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+    .now .number { order: -1; width: 100%; font: 700 min(22.4vw, 314px, 37svh)/.86 var(--display); letter-spacing: -.02em; -webkit-text-stroke: .018em var(--pale); paint-order: stroke fill; transition: color .5s; }
+    .now .number.far { color: transparent; }
+    .now dt { font-size: clamp(1.1rem, 1.5vw, 1.4rem); font-weight: 640; }
+    .wave { width: 100%; height: clamp(104px, 17svh, 160px); }
+    .foot { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 28px clamp(32px, 6vw, 96px); padding-block: 14px clamp(28px, 4svh, 48px); }
+    .foot .lead { font-size: 1.15rem; max-width: 36em; }
+    .foot .actions { margin-top: 20px; }
+    .source { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 20px; align-items: start; font-size: .95rem; line-height: 1.5; color: var(--pale-soft); }
+
+    section { padding-block: clamp(72px, 10vw, 148px); }
+    .intro { max-width: 36em; margin-top: 20px; color: var(--soft); font-size: 1.15rem; }
+    .night .intro { color: var(--pale-soft); }
+    .note { max-width: 44em; margin-top: 24px; color: var(--soft); font-size: .95rem; }
+    .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px clamp(40px, 7vw, 112px); align-items: center; }
+
+    .replay { padding-top: clamp(56px, 7vw, 104px); }
+    .which { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 40px; }
+    .which.pair { grid-template-columns: repeat(2, minmax(0, 190px)); margin-top: 0; }
+    .which.pair label { min-height: 56px; }
+    .which.pair svg, .key svg { flex: none; width: 34px; min-width: 0; height: 10px; }
+    .which label { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 76px; padding: 12px 20px; border: 1px solid var(--pale-line); border-radius: 8px; font-weight: 600; line-height: 1.25; cursor: pointer; transition: background-color .16s; }
+    .which label:hover { background: #ffffff0f; }
+    .which label:has(:checked) { background: #2c0c10; border-color: var(--phone); box-shadow: inset 0 0 0 1px var(--phone); }
+    .which label:has(:focus-visible) { outline: 3px solid #fff; outline-offset: 3px; }
+    .which input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .which svg { flex: 0 1 132px; min-width: 60px; height: 44px; overflow: visible; }
+    .line { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .which .line { stroke-width: 2; vector-effect: non-scaling-stroke; }
+    .line.phone { stroke: var(--phone); } .line.polar { stroke: var(--polar); stroke-dasharray: 8 7; } .line.garmin { stroke: var(--garmin); }
+    .which .line.polar { stroke-dasharray: 4 4; }
+    .plot { margin-top: 36px; touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none; }
+    .plot svg { overflow: visible; }
+    .plot text { font-family: Geist, system-ui, sans-serif; }
+    .plot .tick { fill: var(--pale-soft); font-size: 14px; font-variant-numeric: tabular-nums; }
+    .plot .grid { stroke: var(--pale-line); }
+    .plot .gap { stroke: #ffffff30; stroke-width: 1.5; }
+    .plot .here { stroke: var(--pale); stroke-width: 2; }
+    .plot circle { stroke: var(--night); stroke-width: 3; }
+    circle.phone, rect.phone { fill: var(--phone); } circle.polar, rect.polar { fill: var(--polar); } circle.garmin, rect.garmin { fill: var(--garmin); }
+    .plot .value { fill: var(--pale); font: 700 38px var(--display); }
+    .plot .name { fill: var(--pale); font-size: 16px; font-weight: 600; }
+    .plot .value, .plot .name { paint-order: stroke; stroke: var(--night); stroke-width: 7px; stroke-linejoin: round; }
+    .time { -webkit-appearance: none; appearance: none; display: block; height: 44px; margin: 4px 0 0; background: none; cursor: ew-resize; }
+    .time::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #ffffff4d; }
+    .time::-moz-range-track { height: 4px; border-radius: 2px; background: #ffffff4d; }
+    .time::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -10px; border: 0; border-radius: 50%; background: var(--pale); }
+    .time::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: var(--pale); }
+    .play-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 10px 24px; align-items: center; margin-top: 8px; }
+    .play-row output { color: var(--pale-soft); font-variant-numeric: tabular-nums; min-width: 7.5em; }
+    .files { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px clamp(40px, 6vw, 96px); align-items: center; margin-top: clamp(56px, 7vw, 104px); }
+    .files h3 { font: 700 clamp(2rem, 1.4rem + 1.8vw, 3rem)/.95 var(--display); }
+    .files p { margin-top: 14px; color: var(--pale-soft); }
+    .rows { width: 100%; border-collapse: collapse; font: clamp(.86rem, .6rem + 1vw, 1.3rem)/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+    .rows th, .rows td { padding: 14px 16px 14px 0; border-bottom: 1px solid var(--pale-line); text-align: left; font-weight: 400; white-space: nowrap; }
+    .rows thead th { color: var(--pale-soft); font-size: .82em; }
+    .rows tbody th { color: var(--pale-soft); }
+    .rows td.polar { color: #35cbbd; } .rows td.garmin { color: #b89cff; }
+    .rows td.polar, .rows td.garmin { font-weight: 600; }
+    details { margin-top: 14px; }
+    summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .24em; }
+    .numbers { max-height: 330px; overflow: auto; }
+    .numbers table { width: min(560px, 100%); border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    .numbers th, .numbers td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--pale-line); text-align: left; font-weight: 400; }
+    .numbers thead th { position: sticky; top: 0; background: var(--night); font-weight: 640; }
+
+    /* Late, or lost? */
+    .late-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px clamp(32px, 6vw, 96px); align-items: end; }
+    .score { width: min(27vw, 380px); }
+    .score b { display: block; font: 700 clamp(7rem, 19vw, 17rem)/.8 var(--display); letter-spacing: -.02em; -webkit-text-stroke: .018em var(--pale); transition: color .4s; }
+    .score b.far { color: transparent; }
+    .score span { display: block; margin-top: 18px; }
+    .late-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; margin-top: clamp(36px, 4vw, 56px); }
+    .key { display: inline-flex; align-items: center; gap: 12px; font-weight: 600; }
+    .late .plot { margin-top: 24px; }
+    .line.ghost { opacity: .3; stroke-width: 2; }
+    .back { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 8px clamp(32px, 5vw, 80px); align-items: center; margin-top: 12px; }
+    .back label { display: flex; justify-content: space-between; gap: 16px; font-weight: 600; }
+    .back output { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--pale-soft); }
+    .back .time { width: 100%; }
+    .back .said { min-height: 3.2em; }
+
+    .far-table { width: 100%; border-collapse: collapse; }
+    .far-table a { float: right; font-size: 1rem; font-weight: 400; }
+    .far-table th, .far-table td { padding: 0; text-align: left; font-weight: 400; vertical-align: middle; }
+    .far-table .of th { padding: 30px 0 8px; font-size: 1.15rem; font-weight: 640; }
+    .far-table tbody:first-of-type .of th { padding-top: 0; }
+    .far-table tr:not(.of) th { width: 5.2em; color: var(--soft); }
+    .far-table td { display: flex; align-items: center; gap: 12px; height: 46px; }
+    .far-table i { flex: none; height: 26px; width: calc(var(--far) / 14.7 * (100% - 5.4rem)); border-radius: 0 4px 4px 0; }
+    .far-table b { font: 700 2.3rem/1 var(--display); }
+    i.polar { background: var(--polar); } i.garmin { background: var(--garmin); }
+
+    .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 clamp(20px, 2.6vw, 44px); margin-top: clamp(40px, 5vw, 72px); }
+    .steps svg { width: 100%; height: auto; margin-bottom: 26px; overflow: visible; }
+    .steps p { margin-top: 8px; color: var(--soft); }
+    .steps code { color: var(--ink); overflow-wrap: anywhere; }
+    .steps.new svg { animation: draw .75s calc(.15s + var(--step) * .55s) cubic-bezier(.4, 0, .4, 1) both; }
+    .show { display: grid; grid-template-columns: minmax(0, 290px) minmax(0, 1fr); gap: 48px clamp(40px, 7vw, 112px); align-items: center; margin-top: clamp(56px, 7vw, 104px); }
+    .show video { display: block; width: 100%; height: auto; aspect-ratio: 390 / 848; border: 9px solid var(--night); border-radius: 48px; background: #021c3d; box-shadow: 0 30px 60px -24px #14050766; }
+    .show img { position: relative; width: 92%; height: auto; margin: -34px 0 0 auto; padding: 14px 16px 10px; border-radius: 10px; background: #fff; box-shadow: 0 24px 60px -20px #14050780; }
+    figcaption { margin-top: 20px; color: var(--soft); font-size: .95rem; }
+    figcaption b { color: var(--ink); font-weight: 640; }
+    figcaption button { margin-block: -11px; padding: 11px 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 2px; text-underline-offset: .24em; cursor: pointer; }
+    .two pre, #demo pre { white-space: pre-wrap; }
+    #demo pre { padding-bottom: 62px; }
+    #demo b { font-weight: 600; color: #fff; }
+    .one { white-space: nowrap; }
+    #demo.new .typed { display: inline-block; overflow: hidden; white-space: pre; vertical-align: bottom; animation: type 1.5s .3s steps(42) both; }
+    #demo.new .out { animation: appear .01s calc(1.9s + var(--line) * .16s) both; }
+    .show.new img { animation: rise .7s 3.4s cubic-bezier(.2, .7, .2, 1) both; }
+    .d { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .d.phone { stroke: var(--phone); } .d.polar { stroke: var(--polar); } .d.garmin { stroke: var(--garmin); }
+    .d.out { opacity: .28; } .d.thin { stroke-width: 1.5; stroke: var(--soft); }
+
+    .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px clamp(32px, 5vw, 80px); margin-top: clamp(40px, 5vw, 64px); }
+    .two h3 { font: 700 2.6rem/1 var(--display); }
+    .two ol { counter-reset: step; margin: 18px 0 26px; }
+    .two li { counter-increment: step; position: relative; padding: 9px 0 9px 2.1em; }
+    .two li::before { content: counter(step); position: absolute; left: 0; font: 700 1.5rem/1.15 var(--display); color: var(--red); }
+    .terminal { position: relative; background: var(--night); color: var(--pale); border-radius: 10px; overflow: hidden; }
+    .terminal pre { margin: 0; padding: 26px 28px; overflow-x: auto; font: .95rem/1.8 var(--mono); }
+    .terminal pre code { font: inherit; }
+    .terminal .out { color: var(--pale-soft); }
+    .terminal :focus-visible { outline-color: #fff; outline-offset: -6px; }
+    .terminal .top { display: flex; align-items: center; justify-content: space-between; min-height: 60px; padding: 8px 8px 8px 28px; border-bottom: 1px solid var(--pale-line); color: var(--pale-soft); font-size: .95rem; }
+    .copy { min-height: 44px; padding: 8px 16px; border: 1px solid var(--pale-line); border-radius: 6px; background: #2c0c10; color: var(--pale); font: 600 .95rem/1.2 Geist, system-ui, sans-serif; cursor: pointer; }
+    .copy:hover { background: var(--pale); color: var(--night); }
+    .facts { margin-top: clamp(40px, 5vw, 64px); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px clamp(28px, 4vw, 64px); }
+    .facts p { margin-top: 6px; color: var(--soft); }
+
+    .inside { background: #d5160d; color: #fff; }
+    .inside ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(40px, 5vw, 72px) clamp(28px, 4vw, 64px); margin-top: clamp(44px, 6vw, 88px); }
+    .inside h3 { font: 700 clamp(2.1rem, 1.5rem + 1.9vw, 3.1rem)/.95 var(--display); letter-spacing: -.005em; text-wrap: balance; }
+    .inside p { margin-top: 12px; }
+
+    .limits { display: grid; gap: 22px; }
+    .limits li { padding-left: 24px; border-left: 4px solid var(--red); }
+
+    .yours { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 48px clamp(40px, 7vw, 112px); align-items: center; }
+    .yours .note { color: var(--pale-soft); min-height: 3em; }
+    #tap { display: grid; align-content: center; justify-items: center; width: clamp(270px, 34vw, 440px); aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; background: radial-gradient(circle at 56% 30%, #f8593a, #dc200e 36%, #9b0d0c 76%, #6d090c); box-shadow: 0 0 calc(40px + 70px * var(--light, .6)) #ff3a1c80; color: #fff; font: inherit; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+    #tap:focus-visible { border-radius: 50%; outline-width: 4px; }
+    #tap b { font: 700 clamp(6.4rem, 12vw, 10.5rem)/1.18 var(--display); letter-spacing: -.02em; }
+    #tap span { font-weight: 600; }
+    .contact { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px clamp(40px, 7vw, 112px); align-items: end; }
+    .yours:not([hidden]) + .contact { margin-top: clamp(72px, 9vw, 130px); padding-top: clamp(32px, 4vw, 52px); border-top: 1px solid var(--pale-line); }
+    .contact .actions { margin-top: 0; }
+
+    .end { position: relative; isolation: isolate; overflow: hidden; }
+    .end::before { content: ""; position: absolute; z-index: -1; left: 50%; bottom: 0; width: max(1100px, 100%); height: 130%; translate: -50% 58%; border-radius: 50%; background: radial-gradient(closest-side, #ff4b2b, #cf170f 38%, #6d090c 70%, #14050700); opacity: var(--light, 1); }
+    .end .intro { color: var(--pale); }
+    .end .yours h2 { margin-bottom: .14em; font-size: clamp(3.6rem, 1.4rem + 9vw, 10rem); }
+    .end .contact h2 { font-size: clamp(2rem, 1.5rem + 1.6vw, 2.9rem); }
+    footer { display: grid; gap: 8px; margin-top: clamp(56px, 6vw, 88px); font-size: .95rem; max-width: 60em; }
+
+    @media (max-width: 1020px) {
+      .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 52px 36px; }
+      .split, .files, .late-head, .back { grid-template-columns: minmax(0, 1fr); }
+      .score { display: flex; align-items: center; gap: 24px; width: auto; }
+      .score span { margin: 0; max-width: 11em; }
+      .inside ul, .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      nav a:not(:last-child) { display: none; }
+      h1 { font-size: clamp(3.1rem, 15.6vw, 6.4rem); line-height: .88; white-space: normal; }
+      h1 span { display: block; }
+      .now { grid-template-columns: minmax(0, 1fr); margin-top: 18px; }
+      .now::after { inset: -70px -20px; height: auto; background: radial-gradient(ellipse 66% 50% at 8% 50%, #14050770 46%, #14050700); }
+      .hero::after { height: 56%; }
+      .now div { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto auto 1fr; border-top: 1px solid #ffffff3d; padding-block: 10px 6px; }
+      .now dt { grid-area: 2 / 1; font-size: 1.25rem; line-height: 1.3; }
+      .now .apart { grid-area: 3 / 1; }
+      .now .number { grid-area: 1 / 2 / 5 / 3; width: auto; font-size: min(26vw, 13svh); }
+      .foot, .two, .show, .yours, .contact { grid-template-columns: minmax(0, 1fr); }
+      .iphone { width: 270px; margin-inline: auto; }
+      #tap { justify-self: center; }
+      .which.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+      .which { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      .which label { min-height: 64px; }
+      .which svg { flex-basis: 150px; height: 40px; }
+      .play-row { grid-template-columns: auto minmax(0, 1fr); }
+      .play-row .said { grid-column: 1 / -1; }
+      .plot .value { font-size: 30px; } .plot .name { font-size: 15px; } .plot .tick { font-size: 13px; }
+    }
+    @media (max-width: 560px) {
+      .steps, .inside ul, .facts { grid-template-columns: minmax(0, 1fr); }
+      .steps svg { max-width: 300px; }
+      .actions .button { flex: 1 1 100%; }
+      .rows th, .rows td { padding-right: 10px; }
+      .terminal pre { padding-inline: 20px; font-size: .82rem; }
+      #demo pre { padding-inline: 16px; font-size: .78rem; }
+      #demo.new .typed { animation: none; width: auto; white-space: normal; }
+    }
+    @media (prefers-color-scheme: dark) { .terminal, .show video { box-shadow: 0 0 0 1px var(--line); } }
+    @media (max-width: 350px) { .rows { font-size: .76rem; } }
+    @media (hover: none) { .keys { display: none; } }
+    @media (prefers-reduced-motion: no-preference) { .plot .new { animation: draw 1.5s cubic-bezier(.45, .05, .3, 1); } }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .button, .now .number { transition: none; } }
+    @keyframes draw { from { clip-path: inset(-10px 100% -10px 0); } to { clip-path: inset(-10px 0 -10px 0); } }
+    @keyframes type { from { width: 0; } to { width: 42ch; } }
+    @keyframes appear { from { visibility: hidden; } to { visibility: visible; } }
+    @keyframes rise { from { opacity: 0; translate: 0 40px; } to { opacity: 1; translate: 0 0; } }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="hero night" id="hero">
+    <canvas class="glow" id="glow" aria-hidden="true"></canvas>
+    <div class="wrap bar">
+      <a class="brand" href="./"><span class="disc" id="disc"></span>climbpulse-watch</a>
+      <nav aria-label="Main">
+        <a href="#replay">Replay</a>
+        <a href="#how">How it works</a>
+        <a href="#watch">Your watch</a>
+        <a href="#try">Try it</a>
+        <a href="https://github.com/m-taleshi/climbpulse-watch">GitHub</a>
+      </nav>
+    </div>
+    <div class="wrap stage">
+      <h1><span>One pulse.</span> <span>Three devices.</span> <span>Do they agree?</span></h1>
+      <dl class="now">
+        <div><dt>Phone</dt><dd class="number" id="phone">154</dd><dd class="apart">beats per minute</dd></div>
+        <div><dt>Polar</dt><dd class="number" id="polar">155</dd><dd class="apart" id="polar-apart">1 above the phone</dd></div>
+        <div><dt>Garmin</dt><dd class="number far" id="garmin">94</dd><dd class="apart" id="garmin-apart">60 below the phone</dd></div>
+      </dl>
+    </div>
+    <canvas class="wave" id="wave" aria-hidden="true"></canvas>
+    <div class="wrap foot">
+      <div>
+        <p class="lead">Record your pulse with a phone and a watch at the same time. These open-source tools put every heart rate on one clock, so you see where your devices agree and where they don't.</p>
+        <div class="actions">
+          <a class="button full" href="https://github.com/m-taleshi/climbpulse-watch">View on GitHub</a>
+          <a class="button" href="#watch">Use your own watch</a>
+        </div>
+      </div>
+      <div class="source">
+        <button class="button small" type="button" data-play hidden>Play</button>
+        <p>A real recording of one person. This is the light that the camera sees through a fingertip, with every beat made stronger. A hollow number is more than 5 beats per minute away from the phone.</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="replay night" id="replay" aria-labelledby="replay-title">
+      <div class="wrap">
+        <h2 id="replay-title">Three minutes on one clock</h2>
+        <p class="intro">Move through a recording, and read every device at the same second.</p>
+        <noscript><p class="intro"><a href="example.png">See the recording as a picture</a></p></noscript>
+        <div id="player" hidden>
+          <fieldset class="which">
+            <legend class="hidden">Recording</legend>
+            <label><input type="radio" name="recording" value="0">At rest</label>
+            <label><input type="radio" name="recording" value="1" checked>Right after exercise</label>
+            <label><input type="radio" name="recording" value="2">7 minutes later</label>
+          </fieldset>
+          <div class="plot" id="plot"></div>
+          <input class="time" id="time" type="range" min="10" max="180" aria-label="Second of the recording">
+          <div class="play-row">
+            <button class="button small" type="button" data-play>Play</button>
+            <output id="clock" for="time"></output>
+            <p class="said" id="said" aria-live="polite"></p>
+          </div>
+          <details><summary>Show the numbers as a table</summary><div class="numbers" tabindex="0" role="region" aria-label="Heart rate every 10 seconds"><table><thead><tr><th scope="col">Time</th><th scope="col">Phone</th><th scope="col">Polar</th><th scope="col">Garmin</th></tr></thead><tbody id="table"></tbody></table></div></details>
+        </div>
+        <div class="files">
+          <div>
+            <h3>The same format for every watch</h3>
+            <p>Garmin and Polar each have their own way to give you a workout. Here, both end up in the same three columns: the time in seconds since 1970, the beats per minute, and where the value comes from. This is the second that the chart shows.</p>
+          </div>
+          <table class="rows">
+            <thead><tr><th class="file" scope="col">file</th><th scope="col">clock</th><th scope="col">bpm</th><th scope="col">source</th></tr></thead>
+            <tbody>
+              <tr><th class="file" scope="row">polar.csv</th><td data-clock>1798042089</td><td class="polar" id="polar-row">155</td><td>activity</td></tr>
+              <tr><th class="file" scope="row">garmin.csv</th><td data-clock>1798042089</td><td class="garmin" id="garmin-row">94</td><td>activity</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="result" class="wrap split" aria-labelledby="result-title">
+      <div>
+        <h2 id="result-title">Close at rest. Not always after exercise.</h2>
+        <p class="intro">Three recordings of 3 minutes, with a Polar Vantage V2 on one wrist and a Garmin fenix 6 on the other. The bars show how far each watch was from the phone, on average.</p>
+        <p class="intro">With the Garmin alone, you could not tell which device was off. The Polar on the other wrist followed the phone.</p>
+        <p class="note">A watch is some seconds behind, and this delay is taken out here. You can do it yourself in the next chart. One person on one day is not a validation, and it says nothing about other people or other watches.</p>
+      </div>
+      <table class="far-table">
+        <caption class="hidden">Mean difference from the phone in beats per minute</caption>
+        <tbody>
+          <tr class="of"><th colspan="2" scope="rowgroup">At rest <a href="#replay" data-recording="0">Replay</a></th></tr>
+          <tr><th scope="row">Polar</th><td><i class="polar" style="--far:.4"></i><b>0.4</b></td></tr>
+          <tr><th scope="row">Garmin</th><td><i class="garmin" style="--far:.5"></i><b>0.5</b></td></tr>
+        </tbody>
+        <tbody>
+          <tr class="of"><th colspan="2" scope="rowgroup">Right after exercise <a href="#replay" data-recording="1">Replay</a></th></tr>
+          <tr><th scope="row">Polar</th><td><i class="polar" style="--far:.6"></i><b>0.6</b></td></tr>
+          <tr><th scope="row">Garmin</th><td><i class="garmin" style="--far:14.7"></i><b>14.7</b></td></tr>
+        </tbody>
+        <tbody>
+          <tr class="of"><th colspan="2" scope="rowgroup">7 minutes later <a href="#replay" data-recording="2">Replay</a></th></tr>
+          <tr><th scope="row">Polar</th><td><i class="polar" style="--far:.3"></i><b>0.3</b></td></tr>
+          <tr><th scope="row">Garmin</th><td><i class="garmin" style="--far:.5"></i><b>0.5</b></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="late night" id="late" aria-labelledby="late-title">
+      <div class="wrap">
+        <div class="late-head">
+          <div>
+            <h2 id="late-title">Late, or lost?</h2>
+            <p class="intro">A watch smooths its heart rate, so it follows some seconds behind. Move the watch back in time. If it was only late, it now fits the phone. If it had lost the pulse, nothing helps.</p>
+          </div>
+          <p class="score"><b id="score" class="far">2.1</b><span>beats per minute apart, on average</span></p>
+        </div>
+        <noscript><p class="intro">Moved back by 7 seconds, the Polar is 0.6 beats per minute from the phone. The Garmin is still 14.7 away after 20 seconds.</p></noscript>
+        <div id="mover" hidden>
+          <div class="late-row">
+            <fieldset class="which pair">
+              <legend class="hidden">Watch</legend>
+              <label><input type="radio" name="watch" value="polar" checked>Polar<svg viewBox="0 0 34 10" aria-hidden="true"><path class="line polar" d="M2 5H32"/></svg></label>
+              <label><input type="radio" name="watch" value="garmin">Garmin<svg viewBox="0 0 34 10" aria-hidden="true"><path class="line garmin" d="M2 5H32"/></svg></label>
+            </fieldset>
+            <span class="key"><svg viewBox="0 0 34 10" aria-hidden="true"><path class="line phone" d="M2 5H32"/></svg>Phone</span>
+          </div>
+          <div class="plot" id="late-plot"></div>
+          <div class="back">
+            <div>
+              <label for="delay">Move the watch back <output id="seconds" for="delay"></output></label>
+              <input class="time" id="delay" type="range" min="0" max="20" value="0">
+            </div>
+            <p class="said" id="late-said" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how" class="wrap" aria-labelledby="how-title">
+      <h2 id="how-title">From your wrist to one clock</h2>
+      <ol class="steps" id="steps">
+        <li style="--step:0"><svg viewBox="0 0 280 120" aria-hidden="true"><g class="d"><rect x="6" y="2" width="22" height="36" rx="5"/><rect x="7" y="50" width="20" height="20" rx="6"/><path d="M11 50v-6h12v6M11 70v6h12v-6"/><circle cx="17" cy="100" r="11"/><path d="M12 90v-6h10v6M12 110v6h10v-6"/></g><path class="d phone" d="M44 20h28l6-13 8 25 6-12h34l6-13 8 25 6-12h34l6-13 8 25 6-12h72"/><path class="d polar" d="M44 60h42l6-13 8 25 6-12h34l6-13 8 25 6-12h34l6-13 8 25 6-12h58"/><path class="d garmin" d="M44 100h34l6-13 8 25 6-12h34l6-13 8 25 6-12h34l6-13 8 25 6-12h66"/></svg><h3>Record</h3><p>Start a workout on the watch. Sit still with a fingertip on the camera of the phone, before and right after you move.</p></li>
+        <li style="--step:1"><svg viewBox="0 0 280 120" aria-hidden="true"><path class="d phone" d="M96 20H190M96 12v16M190 12v16"/><path class="d polar" d="M12 60H232M12 52v16M232 52v16"/><path class="d garmin" d="M44 100H272M44 92v16M272 92v16"/></svg><h3>Collect</h3><p>One command for each device brings its recording to your Mac.</p></li>
+        <li style="--step:2"><svg viewBox="0 0 280 120" aria-hidden="true"><path class="d polar out" d="M12 60H92M194 60H232"/><path class="d garmin out" d="M44 100H92M194 100H272"/><path class="d phone" d="M96 20H190"/><path class="d polar" d="M96 60H190"/><path class="d garmin" d="M96 100H190"/><path class="d" d="M96 2V118M190 2V118"/></svg><h3>Line up</h3><p>Every value goes on the same clock. Only the minutes around your recordings are kept, so the rest of your day stays private.</p></li>
+        <li style="--step:3"><svg viewBox="0 0 280 120" aria-hidden="true"><path class="d thin" d="M12 18V100M30 24V101M48 31V99M66 38V100M84 45V98M102 52V92M120 58V80"/><path class="d polar" stroke-dasharray="9 8" d="M4 11C70 32 118 58 170 64S240 68 276 70"/><path class="d phone" d="M4 15C70 36 118 61 170 66S240 71 276 71"/><path class="d garmin" d="M4 101C60 101 84 102 112 84S160 66 200 67S250 72 276 72"/></svg><h3>Compare</h3><p>You get a figure for each recording, one for the whole day, and the difference in beats per minute.</p></li>
+      </ol>
+      <div class="show" id="show">
+        <figure class="iphone">
+          <video id="app" muted loop playsinline preload="none" width="390" height="848" poster="media/app.jpg" aria-label="ClimbPulse measures before and after an activity. A finger covers the camera, the heart rate appears, and the pulse runs below it."><source src="media/app.mp4" type="video/mp4"></video>
+          <figcaption><b>On your iPhone</b><br>ClimbPulse reads the pulse. This is the simulator, with a computed pulse. <button type="button" id="app-play" hidden>Play</button></figcaption>
+        </figure>
+        <figure>
+          <div class="terminal" id="demo"><pre tabindex="0"><code><b class="typed">python3 tools/compare.py <span class="one">data/2026-12-23</span></b>
+<span class="out" style="--line:0">…
+2026-12-23T16-10-48Z.csv  app: finished 131 Good
+</span><span class="out" style="--line:1">  Garmin: 90 to 131 BPM, best fit 20.0 s later than the phone
+</span><span class="out" style="--line:2">  Polar: 111 to 163 BPM, best fit 7.0 s later than the phone
+…
+</span><span class="out" style="--line:4">Phone minus reference, all recordings, one mean for every 10 seconds, with the usual delay of the reference
+</span><span class="out" style="--line:5">  Garmin     +5.2 BPM, limits of agreement -26.0 to +36.3 BPM, n 54
+</span><span class="out" style="--line:6">  Polar      -0.1 BPM, limits of agreement -1.7 to +1.4 BPM, n 54</span></code></pre></div>
+          <img src="example.png" width="1440" height="672" loading="lazy" alt="The figure of this recording: heart rate over three minutes for the phone, the Polar and the Garmin, right after exercise.">
+          <figcaption><b>On your Mac</b><br>One command compares every device and draws the figures. This is its real output for the sample data, shortened. <button type="button" id="again" hidden>Run it again</button></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="watch" class="wrap" aria-labelledby="watch-title">
+      <h2 id="watch-title">Use your own watch</h2>
+      <p class="intro">The tools read your own account with a key of your own. You get it once, before you record, and one command asks you for it.</p>
+      <div class="two">
+        <div>
+          <h3>Garmin</h3>
+          <ol>
+            <li>Create a key on your <a href="https://connect.garmin.com/app/settings/personalApiToken">Personal API Key page</a>.</li>
+            <li>Run the command.</li>
+            <li>Paste the key when it asks for it.</li>
+          </ol>
+          <div class="terminal"><pre tabindex="0"><code>python3 tools/save_key.py garmin
+<span class="out">Paste your Garmin key here, then press Return. It stays hidden:</span></code></pre></div>
+        </div>
+        <div>
+          <h3>Polar</h3>
+          <ol>
+            <li>Create a client at <a href="https://admin.polaraccesslink.com">admin.polaraccesslink.com</a>.</li>
+            <li>Run the command, and paste its ID and its secret.</li>
+            <li>Allow the access in your browser, and paste the address where it ends.</li>
+          </ol>
+          <div class="terminal"><pre tabindex="0"><code>python3 tools/save_key.py polar
+<span class="out">Paste your Polar client ID here:</span></code></pre></div>
+        </div>
+      </div>
+      <ul class="facts">
+        <li><h3>Your key stays yours</h3><p>It is kept in the Keychain of your Mac, in no file, and is only sent to Garmin or Polar.</p></li>
+        <li><h3>Your route stays private</h3><p>The original files of a watch can hold it, so git ignores them, and all your new recordings too.</p></li>
+        <li><h3>A chest strap needs no key</h3><p>The phone listens to it over Bluetooth, and gets the time of every beat.</p></li>
+      </ul>
+      <div class="actions"><a class="button full" href="https://github.com/m-taleshi/climbpulse-watch/blob/main/docs/KEYS.md">Open the guide, step by step</a></div>
+    </section>
+
+    <section class="inside" aria-labelledby="inside-title">
+      <div class="wrap">
+        <h2 id="inside-title">What is inside</h2>
+        <ul>
+          <li><h3>30 frames a second</h3><p>The pulse comes from the light of every camera frame. The files keep all of them, so a new method can be tried on old recordings.</p></li>
+          <li><h3>The code of the app</h3><p>Every recording runs through the Swift code of ClimbPulse again. A change in the app shows its effect before anyone uses it.</p></li>
+          <li><h3>Two accounts, one format</h3><p>Garmin and Polar are read with your own key. A small reader for FIT files turns their workouts into the same three columns.</p></li>
+          <li><h3>Agreement in numbers</h3><p>The mean difference, the limits of agreement by Bland and Altman, and how many seconds each watch is behind.</p></li>
+          <li><h3>Private from the start</h3><p>No account of ours, no server, no tracking. This website loads nothing from anywhere else.</p></li>
+          <li><h3>32 tests</h3><p>They run with a computed session, without a phone, a watch or an account.</p></li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="try" class="wrap split" aria-labelledby="try-title">
+      <div>
+        <h2 id="try-title">Try it without a watch</h2>
+        <p class="intro">The sample data has six recordings from two days. You need a Mac with Xcode 26.1 or later, and Python 3.10 or later. It takes a few minutes, and the figures are then in the folder <code>results</code> of that day.</p>
+        <p class="note"><a href="https://github.com/m-taleshi/climbpulse-watch#record">How to record your own</a></p>
+      </div>
+      <div class="terminal">
+        <div class="top"><span>Terminal</span><button class="copy" id="copy" type="button" hidden>Copy</button></div>
+        <pre tabindex="0" aria-label="Commands"><code id="commands">git clone https://github.com/m-taleshi/ClimbPulse
+git clone https://github.com/m-taleshi/climbpulse-watch
+cd climbpulse-watch
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+replay/build.sh
+python3 tools/compare.py data/2026-12-23</code></pre>
+      </div>
+    </section>
+
+    <section id="limits" class="wrap split" aria-labelledby="limits-title" style="padding-top:0">
+      <div>
+        <h2 id="limits-title">Research software. Not a medical device.</h2>
+        <p class="intro">The tools show how close your devices are to each other. They cannot show which one is right.</p>
+      </div>
+      <ul class="limits">
+        <li>When two devices disagree, wear a second watch or a chest strap, or count the beats at your neck.</li>
+        <li>Movement disturbs the light in the finger and on the wrist. Sit still while the phone records.</li>
+        <li>The numbers describe your recordings. They say nothing about other people or other days.</li>
+      </ul>
+    </section>
+  </main>
+
+  <div class="end night" id="end">
+    <section class="wrap" aria-labelledby="end-title">
+      <div class="yours" id="yours" hidden>
+        <div>
+          <h2>Now your pulse</h2>
+          <p class="intro">Put two fingers on the side of your neck. Tap the light with every beat<span class="keys">, or press the space bar on it</span>.</p>
+          <p class="note" id="yours-said" aria-live="polite">In the recording it was 57 at rest, and 131 right after exercise. Your taps stay on this page.</p>
+        </div>
+        <button id="tap" type="button"><b id="tap-number">Tap</b><span id="tap-text">with every beat</span></button>
+      </div>
+      <div class="contact">
+        <div>
+          <h2 id="end-title">Work on it together</h2>
+          <p class="intro">If you compare your own devices, or have an idea, write a few lines. ClimbPulse is the iPhone app behind this project.</p>
+        </div>
+        <div class="actions"><a class="button full" href="mailto:mansour.taleshi@gmail.com?subject=climbpulse-watch">Write an email</a><a class="button" href="https://m-taleshi.github.io/ClimbPulse/">See ClimbPulse</a></div>
+      </div>
+      <footer>
+        <span>By Mansour Taleshi. <a href="https://github.com/m-taleshi/climbpulse-watch/blob/main/LICENSE">MIT license</a> for the code, <a href="https://github.com/m-taleshi/climbpulse-watch/blob/main/data/LICENSE">CC BY 4.0</a> for the sample data.</span>
+        <span>The heart rates of the watches come from Garmin Connect and Polar Flow. This is an independent project. It is not made or endorsed by Garmin or Polar, and their names belong to them.</span>
+      </footer>
+    </section>
+  </div>
+
+  <script src="recordings.js"></script>
+  <script>
+    const find = id => document.getElementById(id);
+    const names = { phone: "Phone", polar: "Polar", garmin: "Garmin" }, devices = Object.keys(names);
+    const captions = [
+      "At rest. Both watches stay within 3 beats per minute of the phone.",
+      "Right after exercise. The Polar stays within 5 beats per minute of the phone. The Garmin shows about 95 for the first 50 seconds, and joins them after 80.",
+      "7 minutes later, still sitting. Both watches stay within 3 beats per minute of the phone again."
+    ];
+    const minutes = second => `${Math.floor(second / 60)}:${String(Math.floor(second % 60)).padStart(2, "0")}`;
+    const between = (values, place) => { const i = Math.floor(place), next = Math.min(i + 1, values.length - 1); return values[i] + (values[next] - values[i]) * (place - i); };
+
+    // The whole page follows this clock: the light, the wave, the numbers, the chart and the lines of the files.
+    // The phone needs 10 seconds for its first heart rate, so the replay begins there.
+    const first = 10, last = 180;
+    const clock = { recording: recordings[1], time: 20, runs: false };
+    const waves = new Map(recordings.map(recording => [recording, Uint8Array.from(atob(recording.light), letter => letter.charCodeAt(0))]));
+    const beat = (time = clock.time) => between(waves.get(clock.recording), time * 30) / 127 - 1;  // -1 to 1, up with every beat
+
+    // The light. With every beat there is more blood in the finger, and less light comes through.
+    const glow = (() => {
+      const canvas = find("glow"), gl = canvas.getContext("webgl", { alpha: false, antialias: false, powerPreference: "low-power" });
+      if (!gl) { canvas.remove(); return () => {}; }
+      const parts = [[gl.VERTEX_SHADER, "attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }"], [gl.FRAGMENT_SHADER, `
+        precision highp float;
+        uniform vec2 size, middle; uniform float time, beat;
+        float random(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+          return mix(mix(random(i), random(i + vec2(1, 0)), f.x), mix(random(i + vec2(0, 1)), random(i + vec2(1, 1)), f.x), f.y);
+        }
+        float cloud(vec2 p) { return noise(p) * .53 + noise(p * 2.1 + 7.) * .27 + noise(p * 4.3 + 3.) * .13 + noise(p * 9. + 5.) * .07; }
+        void main() {
+          vec2 at = gl_FragCoord.xy / size, p = vec2((at.x - middle.x) * min(size.x / size.y, 2.2) * .56, at.y - middle.y);
+          float tissue = cloud(vec2(at.x * size.x / size.y, at.y) * 1.7 + vec2(time * .021, time * -.014));
+          float depth = length(p) * 1.5 + (tissue - .5) * .62 + beat * (.045 + length(p) * .16);
+          float light = clamp(1.02 - depth, 0., 1.);
+          vec3 color = mix(vec3(.17, .022, .03), vec3(.50, .036, .042), smoothstep(.0, .36, light));
+          color = mix(color, vec3(.83, .075, .045), smoothstep(.26, .68, light));
+          color = mix(color, vec3(.97, .28, .16), smoothstep(.62, 1.02, light));
+          gl_FragColor = vec4(color + (random(gl_FragCoord.xy + time) - .5) / 70., 1.);
+        }`]];
+      const program = gl.createProgram();
+      for (const [type, code] of parts) { const shader = gl.createShader(type); gl.shaderSource(shader, code); gl.compileShader(shader); gl.attachShader(program, shader); }
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { canvas.remove(); return () => {}; }
+      gl.useProgram(program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(gl.getAttribLocation(program, "a"), 2, gl.FLOAT, false, 0, 0);
+      const [size, middle, time, pulse] = ["size", "middle", "time", "beat"].map(name => gl.getUniformLocation(program, name));
+      return () => {
+        // The light is soft, so a small picture is enough.
+        const wide = Math.round(canvas.clientWidth * .6), high = Math.round(canvas.clientHeight * .6);
+        if (canvas.width !== wide || canvas.height !== high) { canvas.width = wide; canvas.height = high; gl.viewport(0, 0, wide, high); }
+        // Its middle lies behind the numbers.
+        const hero = canvas.getBoundingClientRect(), numbers = find("polar").getBoundingClientRect();
+        gl.uniform2f(middle, wide < high * .55 ? .74 : .56, 1 - (numbers.top + numbers.height / 2 - hero.top) / hero.height);
+        gl.uniform2f(size, wide, high); gl.uniform1f(time, clock.time); gl.uniform1f(pulse, beat());
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      };
+    })();
+
+    // The last seconds of the pulse, on a ruler that moves with it.
+    function wave() {
+      const canvas = find("wave"), pen = canvas.getContext("2d"), wide = canvas.clientWidth, high = canvas.clientHeight, sharp = Math.min(2, devicePixelRatio || 1);
+      if (canvas.width !== Math.round(wide * sharp) || canvas.height !== Math.round(high * sharp)) { canvas.width = Math.round(wide * sharp); canvas.height = Math.round(high * sharp); }
+      pen.setTransform(sharp, 0, 0, sharp, 0, 0);
+      pen.clearRect(0, 0, wide, high);
+      const now = find("replay-title").getBoundingClientRect().left + find("replay-title").offsetWidth - 10, second = Math.max(92, wide / 9.4), room = high - 26;
+      const fade = pen.createLinearGradient(0, 0, now, 0);
+      fade.addColorStop(0, "#fff3ee00"); fade.addColorStop(.3, "#fff3ee"); fade.addColorStop(1, "#fff3ee");
+      pen.strokeStyle = pen.fillStyle = fade;
+      pen.lineWidth = 3.5; pen.lineJoin = pen.lineCap = "round";
+      const y = time => room / 2 - beat(time) * (room / 2 - 6);
+      pen.beginPath();
+      for (let x = now; x > -4; x -= 2) { const time = clock.time - (now - x) / second; if (time < 0) break; pen.lineTo(x, y(time)); }
+      pen.stroke();
+      pen.beginPath(); pen.arc(now, y(clock.time), 8, 0, 7); pen.fill();
+      pen.font = "500 14px Geist, system-ui, sans-serif"; pen.textAlign = "center"; pen.globalAlpha = .82; pen.lineWidth = 1.5;
+      for (let mark = Math.floor(clock.time); mark >= 0; mark--) {
+        const x = now - (clock.time - mark) * second;
+        if (x < -30) break;
+        pen.beginPath(); pen.moveTo(x, high - 26); pen.lineTo(x, high - 19); pen.stroke();
+        pen.fillText(minutes(mark), x, high - 3);
+      }
+      pen.globalAlpha = 1;
+    }
+
+    // The charts: three minutes, one value a second.
+    const edge = { left: 40, right: 14, top: 18, bottom: 32 };
+    function add(parent, name, attributes, text) {
+      const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+      for (const key in attributes) element.setAttribute(key, attributes[key]);
+      if (text !== undefined) element.textContent = text;
+      return parent.appendChild(element);
+    }
+    const path = (values, x, y) => "M" + values.map((bpm, second) => bpm && `${x(second).toFixed(1)} ${y(bpm).toFixed(1)}`).filter(Boolean).join("L");
+    // How far two devices are from each other, every 2 seconds.
+    const comb = (one, other, x, y) => one.map((bpm, second) => bpm && second % 2 === 0 && Math.abs(y(bpm) - y(other[second])) > 9 ? `M${x(second).toFixed(1)} ${y(bpm).toFixed(1)}V${y(other[second]).toFixed(1)}` : "").join("");
+
+    function chart(plot, low, high, ticks, most) {
+      const width = plot.clientWidth, height = width < 620 ? Math.min(310, most) : Math.min(most, Math.max(320, width * .37));
+      const x = second => edge.left + second / last * (width - edge.left - edge.right);
+      const y = bpm => edge.top + (high - bpm) / (high - low) * (height - edge.top - edge.bottom);
+      const svg = add(document.createDocumentFragment(), "svg", { width, height, "aria-hidden": "true" });
+      for (const bpm of ticks) {
+        add(svg, "path", { class: "grid", d: `M${edge.left} ${y(bpm)}H${width - edge.right}` });
+        add(svg, "text", { class: "tick", x: edge.left - 12, y: y(bpm) + 5, "text-anchor": "end" }, bpm);
+      }
+      for (let second = 0; second <= last; second += 30) add(svg, "text", { class: "tick", x: x(second), y: height - 4, "text-anchor": "middle" }, minutes(second));
+      plot.replaceChildren(svg);
+      return { svg, x, y, width, height, small: width < 620 };
+    }
+    // The lines appear from left to right. A page in the background does not run animations, so they show after this time in any case.
+    function appear(element, wait) { element.classList.add("new"); setTimeout(() => element.classList.remove("new"), wait); }
+
+    // The replay. All recordings have the same scale.
+    const plot = find("plot"), time = find("time");
+    let replay, marks = {};
+    function draw(isNew) {
+      replay = chart(plot, 44, 166, [60, 90, 120, 150], 480);
+      const { svg, x, y, height, small } = replay, lines = add(svg, "g", {});
+      add(lines, "path", { class: "gap", d: comb(clock.recording.phone, clock.recording.garmin, x, y) });
+      for (const device of ["garmin", "polar", "phone"]) add(lines, "path", { class: `line ${device}`, d: path(clock.recording[device].slice(0, last + 1), x, y) });
+      if (isNew) appear(lines, 1600);
+      marks = { here: add(svg, "path", { class: "here", d: `M0 ${edge.top - 8}V${height - edge.bottom}` }) };
+      for (const device of ["garmin", "polar", "phone"]) marks[device] = add(svg, "circle", { class: device, r: 8 });
+      for (const device of devices) {
+        const label = marks[`${device} label`] = add(svg, "g", {});
+        add(label, "rect", { class: device, x: 0, y: small ? -12 : -15, width: 4, height: small ? 24 : 30, rx: 2 });
+        marks[`${device} value`] = add(label, "text", { class: "value", x: small ? 50 : 63, y: small ? 11 : 13.5, "text-anchor": "end" });
+        add(label, "text", { class: "name", x: small ? 57 : 72, y: 5.5 }, names[device]);
+      }
+      // The handle is 24 wide, and its middle stays below the line in the chart.
+      time.style.marginLeft = `${x(first) - 12}px`;
+      time.style.width = `${x(last) - x(first) + 24}px`;
+      shown = -1;
+    }
+
+    function place() {
+      const { x, y, width, small } = replay, at = x(clock.time), step = small ? 28 : 36, wide = small ? 112 : 136;
+      marks.here.setAttribute("transform", `translate(${at})`);
+      const labels = devices.map(device => {
+        const dot = y(between(clock.recording[device], clock.time));
+        marks[device].setAttribute("cx", at); marks[device].setAttribute("cy", dot);
+        return { device, y: dot };
+      }).sort((a, b) => a.y - b.y);
+      // Labels that would lie on each other move apart, the upper one up and the lower one down.
+      for (let round = 0; round < 12; round++) for (let i = 1; i < labels.length; i++) {
+        const missing = step - (labels[i].y - labels[i - 1].y);
+        if (missing > 0) { labels[i].y += missing / 2; labels[i - 1].y -= missing / 2; }
+      }
+      const up = Math.min(0, labels[0].y - edge.top - step / 2 + 8), side = at + 24 + wide > width ? -wide - 14 : 22;
+      for (const label of labels) marks[`${label.device} label`].setAttribute("transform", `translate(${at + side} ${label.y - up})`);
+    }
+
+    // Late, or lost? Both devices are means of 10 seconds here, and compared as in tools/compare.py.
+    const after = recordings[1], late = { watch: "polar", back: 0 };
+    const mean = (values, end) => { let sum = 0; for (let time = end - 9.75; time < end; time += .5) sum += between(values, Math.max(0, time)); return sum / 20; };
+    const moved = (watch, back) => after.phone.map((bpm, second) => bpm && mean(after[watch], second + back + after.offset));
+    const apart = Object.fromEntries(["polar", "garmin"].map(watch => [watch, Array.from({ length: 21 }, (_, back) => {
+      const values = moved(watch, back), errors = after.phone.map((bpm, second) => bpm - values[second]).slice(first);
+      const average = list => list.reduce((sum, value) => sum + value, 0) / list.length, middle = average(errors);
+      return { mean: average(errors.map(Math.abs)), spread: average(errors.map(error => (error - middle) ** 2)) };
+    })]));
+    const delayOf = watch => apart[watch].reduce((best, { spread }, back) => spread < apart[watch][best].spread ? back : best, 0);
+    let mover;
+    function drawLate(isNew) {
+      mover = chart(find("late-plot"), 84, 166, [90, 120, 150], 350);
+      const lines = add(mover.svg, "g", {});
+      mover.gap = add(lines, "path", { class: "gap" });
+      add(lines, "path", { class: `line ghost ${late.watch}`, d: path(moved(late.watch, 0), mover.x, mover.y) });
+      mover.line = add(lines, "path", { class: `line ${late.watch}` });
+      add(lines, "path", { class: "line phone", d: path(after.phone, mover.x, mover.y) });
+      if (isNew) appear(lines, 1600);
+      moveBack(late.back);
+    }
+    function moveBack(back) {
+      late.back = back;
+      const values = moved(late.watch, back), far = apart[late.watch][back].mean;
+      mover.line.setAttribute("d", path(values, mover.x, mover.y));
+      mover.gap.setAttribute("d", comb(after.phone, values, mover.x, mover.y));
+      find("score").textContent = far.toFixed(1);
+      find("score").classList.toggle("far", far > 1);
+      find("delay").value = back;
+      find("seconds").textContent = `${back} ${back === 1 ? "second" : "seconds"}`;
+      const text = late.watch === "garmin" ? (back < 20 ? "Still far away. Move it further." : "Even 20 seconds change little. This watch was not just late.")
+        : far <= 1 ? `It fits. The Polar was only late, by about ${delayOf("polar")} seconds.` : back > 10 ? "Too far. Now the watch is early." : "Not yet. Move it further.";
+      if (find("late-said").textContent !== text) find("late-said").textContent = text;
+    }
+
+    let shown = -1, shownRecording;
+    function read() {
+      const second = Math.floor(clock.time);
+      if (second === shown && clock.recording === shownRecording) return;
+      shown = second; shownRecording = clock.recording;
+      const now = Object.fromEntries(devices.map(device => [device, Math.round(clock.recording[device][second])]));
+      for (const device of devices) {
+        find(device).textContent = now[device];
+        marks[`${device} value`].textContent = now[device];
+        if (device === "phone") continue;
+        const apart = now[device] - now.phone;
+        find(`${device}-apart`).textContent = apart ? `${Math.abs(apart)} ${apart > 0 ? "above" : "below"} the phone` : "the same as the phone";
+        find(device).classList.toggle("far", Math.abs(apart) > 5);
+        find(`${device}-row`).textContent = clock.recording[device][second];
+      }
+      for (const cell of document.querySelectorAll("[data-clock]")) cell.textContent = clock.recording.clock + second;
+      time.value = second;
+      time.setAttribute("aria-valuetext", `${minutes(second)}. ${devices.map(device => `${names[device]} ${now[device]}`).join(", ")} beats per minute`);
+      find("clock").textContent = `${minutes(second)} of 3:00`;
+    }
+
+    const seen = new Set(["hero"]);
+    function show() {
+      read();
+      if (seen.has("hero")) { glow(); wave(); find("disc").style.scale = 1 + beat() * .1; }
+      if (seen.has("replay")) place();
+      if (seen.has("end") && !own.gap) find("end").style.setProperty("--light", .8 - beat() * .2);
+    }
+
+    let before = 0;
+    function run(now) {
+      if (!clock.runs) return;
+      clock.time += Math.min(.1, Math.max(0, now - before) / 1000); before = now;
+      if (clock.time >= last) clock.time = first;
+      show();
+      requestAnimationFrame(run);
+    }
+    function play(runs) {
+      if (runs && !clock.runs) { before = performance.now(); requestAnimationFrame(run); }
+      clock.runs = runs;
+      for (const button of document.querySelectorAll("[data-play]")) button.textContent = runs ? "Pause" : "Play";
+    }
+    function go(second) { play(false); clock.time = Math.min(last, Math.max(first, second)); show(); }
+
+    function choose(index) {
+      clock.recording = recordings[index];
+      document.getElementsByName("recording")[index].checked = true;
+      find("said").textContent = captions[index];
+      find("table").replaceChildren(...Array.from({ length: 18 }, (_, i) => {
+        const row = document.createElement("tr"), second = 10 * (i + 1), head = row.appendChild(document.createElement("th"));
+        head.scope = "row"; head.textContent = minutes(second);
+        for (const device of devices) row.insertCell().textContent = Math.round(clock.recording[device][second]);
+        return row;
+      }));
+      draw(true); read(); place(); show();
+    }
+
+    // Your own pulse, from the time between your taps. The light then goes on at your speed, at most three times a second.
+    const own = { taps: [], gap: 0, flash: 0, runs: false }, still = matchMedia("(prefers-reduced-motion: reduce)");
+    function tap() {
+      const now = performance.now(), { taps } = own;
+      if (now - taps.at(-1) < 250) return;                 // the same tap twice
+      if (now - taps.at(-1) > 2600) taps.length = 0;       // a pause, so a new start
+      taps.push(now);
+      if (taps.length > 16) taps.shift();
+      const gaps = taps.slice(1).map((time, i) => time - taps[i]).sort((a, b) => a - b), middle = gaps[gaps.length >> 1];
+      const usual = gaps.filter(gap => Math.abs(gap - middle) < .3 * middle);   // without a beat that was missed
+      if (gaps.length < 4) {
+        find("tap-number").textContent = 5 - taps.length;
+        find("tap-text").textContent = taps.length === 4 ? "more beat" : "more beats";
+        return;
+      }
+      own.gap = usual.reduce((sum, gap) => sum + gap, 0) / usual.length;
+      find("tap-number").textContent = Math.round(60000 / own.gap);
+      find("tap-text").textContent = "beats per minute";
+      find("yours-said").textContent = taps.length < 12 ? "Go on for a steadier number." : "This is your heart rate, from your last 15 beats. In the recording it was 57 at rest, and 131 right after exercise.";
+      if (!own.runs && !still.matches) { own.runs = true; requestAnimationFrame(shine); }
+    }
+    function shine(now) {
+      if (!seen.has("end")) { own.runs = false; return; }
+      // In step with the last tap. A tap that comes too early does not flash.
+      const gap = Math.max(340, own.gap), last = own.taps.at(-1), due = last + Math.floor(Math.max(0, now - last) / gap) * gap;
+      if (due - own.flash >= 340) own.flash = due;
+      find("end").style.setProperty("--light", (.45 + .55 * Math.exp(-4 * Math.max(0, now - own.flash) / gap)).toFixed(3));
+      requestAnimationFrame(shine);
+    }
+
+    // Everything that moves or can be moved
+    for (const id of ["player", "mover", "yours", "copy", "again", "app-play"]) find(id).hidden = false;
+    for (const input of document.getElementsByName("recording")) {
+      const small = add(input.parentNode, "svg", { viewBox: "0 0 180 60", preserveAspectRatio: "none", "aria-hidden": "true" });
+      for (const device of ["garmin", "polar", "phone"]) add(small, "path", { class: `line ${device}`, d: path(recordings[input.value][device].slice(0, last + 1), second => second, bpm => (166 - bpm) / 122 * 60) });
+      input.addEventListener("change", () => choose(Number(input.value)));
+    }
+    for (const link of document.querySelectorAll("[data-recording]")) link.addEventListener("click", () => { choose(Number(link.dataset.recording)); clock.time = first; play(!still.matches); show(); });
+    for (const button of document.querySelectorAll("[data-play]")) { button.hidden = false; button.addEventListener("click", () => play(!clock.runs)); }
+    time.addEventListener("input", () => go(Number(time.value)));
+    for (const type of ["pointerdown", "pointermove"]) plot.addEventListener(type, event => {
+      if (event.buttons) go((event.clientX - plot.getBoundingClientRect().left - edge.left) / (replay.width - edge.left - edge.right) * last);
+    });
+
+    for (const input of document.getElementsByName("watch")) input.addEventListener("change", () => { late.watch = input.value; late.back = 0; drawLate(true); });
+    find("delay").addEventListener("input", () => moveBack(Number(find("delay").value)));
+    let held;
+    find("late-plot").addEventListener("pointerdown", event => { held = { x: event.clientX, back: late.back }; });
+    find("late-plot").addEventListener("pointermove", event => {
+      if (!held || !event.buttons) return;
+      const back = Math.round(held.back + (held.x - event.clientX) / (mover.width / 60));   // three times as far as the line, for a steady hand
+      if (back !== late.back) moveBack(Math.min(20, Math.max(0, back)));
+    });
+
+    find("tap").addEventListener("pointerdown", tap);
+    find("tap").addEventListener("keydown", event => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); if (!event.repeat) tap(); } });
+    find("tap").addEventListener("click", event => { if (event.detail === 0) tap(); });    // from a screen reader
+
+    const app = find("app"), appPlay = find("app-play");
+    let appMay = !still.matches;
+    for (const type of ["play", "pause"]) app.addEventListener(type, () => { appPlay.textContent = app.paused ? "Play" : "Pause"; });
+    appPlay.addEventListener("click", () => { appMay = app.paused; if (app.paused) app.play(); else app.pause(); });
+
+    function demo() { if (!still.matches) for (const id of ["demo", "show"]) { find(id).classList.remove("new"); void find(id).offsetWidth; appear(find(id), 4300); } }
+    find("again").addEventListener("click", demo);
+    find("copy").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(find("commands").textContent); find("copy").textContent = "Copied"; } catch { getSelection().selectAllChildren(find("commands")); find("copy").textContent = "Selected"; }
+      setTimeout(() => { find("copy").textContent = "Copy"; }, 2000);
+    });
+
+    // Only what is on the screen moves. Some things move once, when they come into view.
+    const once = { steps: () => appear(find("steps"), 3200), demo, "late-plot": () => drawLate(true) };
+    const watcher = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting, intersectionRatio } of entries) {
+        seen[isIntersecting ? "add" : "delete"](target.id);
+        if (intersectionRatio > .35 && once[target.id] && !still.matches && !document.hidden) { once[target.id](); delete once[target.id]; }
+        if (target === app) { if (isIntersecting && appMay) app.play().catch(() => {}); else if (!isIntersecting) app.pause(); }
+      }
+      if (seen.has("end") && own.gap && !own.runs && !still.matches) { own.runs = true; requestAnimationFrame(shine); }
+      show();
+    }, { threshold: [.12, .36] });
+    for (const id of ["hero", "replay", "late-plot", "steps", "demo", "app", "end"]) watcher.observe(find(id));
+    new ResizeObserver(() => {
+      if (plot.clientWidth !== replay.width) { draw(); drawLate(); }
+      show();
+    }).observe(document.body);
+
+    drawLate();
+    choose(1);
+    play(!still.matches);
+  </script>
+</body>
+</html>

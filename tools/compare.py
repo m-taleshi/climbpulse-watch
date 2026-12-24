@@ -270,11 +270,11 @@ def limits_of_agreement(recordings):
 # The figures
 
 INK, QUIET, GRID = "#1f2328", "#656d76", "#e6e8eb"
-PHONE = "#f47230"
-# A watch looks the same in every figure. Bluetooth sensors share a color and differ by their line.
+PHONE = "#d8250f"
+# A watch looks the same in every figure and on the website. Bluetooth sensors are dark and differ by their line.
 # All colors are far enough apart for color-blind readers too.
-WATCHES = {"Garmin": ("#257de0", "-"), "Polar": ("#a4308f", "--")}
-SENSORS = [("#17693a", ":"), ("#17693a", "-.")]
+WATCHES = {"Garmin": ("#5b55d6", "-"), "Polar": ("#0b8f86", "--")}
+SENSORS = [(INK, ":"), (INK, "-.")]
 
 
 MARKERS = "o^sDvP*X"
