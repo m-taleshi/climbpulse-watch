@@ -41,7 +41,9 @@
 
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-    body { margin: 0; overflow-wrap: break-word; background: var(--paper); color: var(--ink); font: 1.0625rem/1.6 Geist, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    /* Safari shows the ground of the page behind the clock and below the end. */
+    body { margin: 0; overflow-wrap: break-word; background: #5b080b; color: var(--ink); font: 1.0625rem/1.6 Geist, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { background: var(--paper); }
     h1, h2, .display { margin: 0; font-family: var(--display); font-weight: 700; line-height: .92; letter-spacing: -.01em; text-wrap: balance; }
     h2 { font-size: clamp(3rem, 1.7rem + 4.6vw, 6rem); }
     h3 { margin: 0; font-size: 1.25rem; font-weight: 640; line-height: 1.25; letter-spacing: -.012em; }
@@ -879,17 +881,17 @@ python3 tools/compare.py data/2026-12-23</code></pre>
     });
 
     // Only what is on the screen moves. Some things move once, when they come into view.
-    const once = { steps: () => appear(find("steps"), 3200), show: demo, late: () => drawLate(true) };
+    const once = { steps: () => appear(find("steps"), 3200), demo, "late-plot": () => drawLate(true) };
     const watcher = new IntersectionObserver(entries => {
-      for (const { target, isIntersecting } of entries) {
+      for (const { target, isIntersecting, intersectionRatio } of entries) {
         seen[isIntersecting ? "add" : "delete"](target.id);
-        if (isIntersecting && once[target.id] && !still.matches && !document.hidden) { once[target.id](); delete once[target.id]; }
+        if (intersectionRatio > .35 && once[target.id] && !still.matches && !document.hidden) { once[target.id](); delete once[target.id]; }
         if (target === app) { if (isIntersecting && appMay) app.play().catch(() => {}); else if (!isIntersecting) app.pause(); }
       }
       if (seen.has("end") && own.gap && !own.runs && !still.matches) { own.runs = true; requestAnimationFrame(shine); }
       show();
-    }, { threshold: .12 });
-    for (const id of ["hero", "replay", "late", "steps", "show", "app", "end"]) watcher.observe(find(id));
+    }, { threshold: [.12, .36] });
+    for (const id of ["hero", "replay", "late-plot", "steps", "demo", "app", "end"]) watcher.observe(find(id));
     new ResizeObserver(() => {
       if (plot.clientWidth !== replay.width) { draw(); drawLate(); }
       show();
