@@ -562,9 +562,11 @@ class PrivateTest(unittest.TestCase):
             with self.subTest(kind), mock.patch("check_private.REPOSITORY", self.folder):
                 with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit) as end:
                     check_private.main()
-                self.assertEqual(output.getvalue(), "tools/polar.py: something in line 2 looks like a key\n")
-                self.assertIn("delete it at Garmin or Polar", str(end.exception.code))
-                self.assertNotIn(key, output.getvalue() + str(end.exception.code))
+                self.assertEqual(output.getvalue(), "", "GitHub mixes the lines of two outputs")
+                where, advice = end.exception.code.split("\n\n")
+                self.assertEqual(where, "tools/polar.py: something in line 2 looks like a key")
+                self.assertIn("delete it at Garmin or Polar", advice)
+                self.assertNotIn(key, advice)
 
     def test_a_key_that_was_removed_again_stays_in_the_history(self):
         self.write("notes.txt", f"token {self.polar_token}")
