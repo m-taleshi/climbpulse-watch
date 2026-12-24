@@ -1,16 +1,18 @@
 # ClimbPulse and a watch, at the same time
 
-Tools to record a pulse with [ClimbPulse](https://github.com/m-taleshi/ClimbPulse) and with a watch or a chest strap at the same time, and to compare both: over time, and beat by beat when the sensor sends every beat.
+Record your pulse with a phone and a smartwatch at the same time, and get one kind of data from all of them: the heart rate of every device, on the same clock.
 
-This is research software. It shows how close two devices are to each other in one session. It does not prove that either of them is right.
+- **Phone:** [ClimbPulse](https://github.com/m-taleshi/ClimbPulse) reads the pulse from a fingertip, with the camera and the flash
+- **Watch:** Garmin and Polar, or a chest strap with Bluetooth
+- **Here:** the tools to record, collect and compare, and [sample data](#sample-data) of real recordings
 
-**This repository holds the tools and an example result, and no recordings.** Recordings are personal health data. Keep them on your computer or in a separate private repository. Git ignores their file types here.
+![Heart rate over three minutes, right after exercise. The phone and the Polar fall together from 160 to 120 beats per minute. The Garmin shows about 95 for the first 50 seconds, and joins them after 80 seconds](docs/example.png)
 
-![Heart rate over three minutes: the phone, two watches, and a chest strap fall from about 150 to 100 beats per minute](docs/example.png)
+This is a recording from the sample data, right after exercise. The phone and the Polar stay close together. The Garmin is far lower at first, and joins them after 80 seconds.
 
-![Three plots of the difference between the phone and each reference: about 0 for Garmin and the chest strap, about 4 beats per minute for Polar](docs/example-agreement.png)
+![The difference between the phone and each watch for the three recordings of that day. Polar: mean -0.1, limits -1.7 to +1.4 beats per minute. Garmin: mean +5.2, limits -26.0 to +36.3](docs/example-agreement.png)
 
-This example is the computed session of the tests, so it shows nobody's heart rate. In it, the watches follow 6 seconds later, and Polar always shows 4 beats per minute more than Garmin. The second figure shows how well the phone agrees with each of them.
+This is research software. It shows how close the devices are to each other for one person on one day. It does not prove that any of them is right.
 
 ## What you need
 
@@ -36,17 +38,42 @@ A Garmin or Polar watch also needs a key of your account. The top of [garmin.py]
 
 ## Compare
 
-Every day has its own folder, named after the date. It can be anywhere.
+Try it with the sample data first. This needs no phone, no watch and no key:
 
 ```bash
-replay/build.sh ~/ClimbPulse                      # the heart-rate code of the app, as it is now
-python3 tools/phone.py ~/recordings/2026-12-22    # raw recordings from the connected iPhone
-python3 tools/garmin.py ~/recordings/2026-12-22   # heart rate of a Garmin watch
-python3 tools/polar.py ~/recordings/2026-12-22    # heart rate of a Polar watch
-python3 tools/compare.py ~/recordings/2026-12-22  # differences, and a figure for each recording and for the day
+replay/build.sh ~/ClimbPulse              # the heart-rate code of the app, as it is now
+python3 tools/compare.py data/2026-12-23  # differences, and a figure for each recording and for the day
 ```
 
+For your own recordings, every day has its own folder in `recordings/`, named after the date:
+
+```bash
+python3 tools/phone.py recordings/2026-12-24    # raw recordings from the connected iPhone
+python3 tools/garmin.py recordings/2026-12-24   # heart rate of a Garmin watch
+python3 tools/polar.py recordings/2026-12-24    # heart rate of a Polar watch
+python3 tools/compare.py recordings/2026-12-24
+```
+
+Recordings are personal health data, so git ignores `recordings/`. To share a day, copy its `phone` folder and the `.csv` files of its `watch` folder to `data/`. Never copy `watch/original`.
+
 `compare.py` runs the app's own code again on every recording. So a change in the app can be checked with old recordings.
+
+## Sample data
+
+One person, two days. The names are the end of a recording in UTC.
+
+| Day | Recording | What | Watch |
+| --- | --- | --- | --- |
+| [22.12.2026](data/2026-12-22) | `20-06-00` | Sitting, 30 seconds | Garmin fenix 6, only the values of the day |
+| | `20-43-41` | Sitting, 3 minutes | Garmin fenix 6, only the values of the day |
+| | `20-49-03` | Right after exercise, 3 minutes | Garmin fenix 6, only the values of the day |
+| [23.12.2026](data/2026-12-23) | `10-19-40` | Sitting, 3 minutes. Phone in the left hand | Polar Vantage V2 on the left wrist, Garmin fenix 6 on the right wrist |
+| | `16-10-48` | Right after exercise, 3 minutes. Phone in the right hand* | Polar Vantage V2 on the left wrist*, Garmin fenix 6 on the right wrist* |
+| | `16-17-49` | 7 minutes later, 3 minutes. Phone in the right hand* | Polar Vantage V2 on the left wrist*, Garmin fenix 6 on the right wrist* |
+
+\* Written down later from memory, so the hands of these two recordings are not certain.
+
+The exercise on 23 December was standing up from a chair and sitting down again, to raise the heart rate quickly. On 22 December no workout was running on the watch, so there is only one value every few minutes. The Garmin was connected over Bluetooth, but did not send its heart rate, so the `.sensor.csv` files only have zeros.
 
 ## Files of a day
 
@@ -54,8 +81,8 @@ python3 tools/compare.py ~/recordings/2026-12-22  # differences, and a figure fo
 | --- | --- |
 | `phone/<time>.csv` | First line: the result in the app. Then every camera frame: time, mean red and green, whether the app was measuring, the live heart rate, and the state of the flash and the camera. `<time>` is the end of the recording in UTC |
 | `phone/<time>.sensor.csv` | What a Bluetooth sensor sent meanwhile. Some watches connect without sending a heart rate, then it is 0 |
-| `watch/garmin.csv`, `watch/polar.csv` | Heart rate around the recordings, from the workout. Garmin also has values of the day |
-| `watch/original/` | The files of Garmin and Polar. They also hold your route and your profile, so never share them |
+| `watch/garmin.csv`, `watch/polar.csv` | The same three columns for every watch: `clock`, `bpm`, and `source`. The source is `activity` for a workout, about one value a second, or `day` for the values that Garmin stores all day |
+| `watch/original/` | The files of Garmin and Polar. They also hold your route and your profile, so never share them. Git ignores them |
 | `results/<time>.png` | The heart rate over time. The figures can be drawn again at any time |
 | `results/agreement.png` | A Bland-Altman plot of all recordings of the day: the difference between the phone and each reference against the mean of both, one point for every 10 seconds |
 
