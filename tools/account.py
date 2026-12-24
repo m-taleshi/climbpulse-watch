@@ -4,6 +4,8 @@ A watch has one name everywhere, such as "garmin": in the macOS Keychain, in too
 in watch/original/garmin.
 """
 import csv
+import json
+import re
 import subprocess
 import sys
 import urllib.parse
@@ -19,21 +21,39 @@ def key(watch, keychain_item):
     """The key of your account, from the macOS Keychain."""
     found = subprocess.run(["security", "find-generic-password", "-a", watch, "-s", keychain_item, "-w"],
                            capture_output=True, text=True)
-    return found.stdout.strip() or sys.exit(f"There is no {watch.title()} key in the Keychain. See the top of tools/{watch}.py.")
+    return found.stdout.strip() or sys.exit(f"There is no {watch.title()} key in your Keychain yet. "
+                                            f"Save your own with: python3 tools/save_key.py {watch}")
 
 
-def request(watch, address, headers, method="GET"):
-    """The body of the answer. Anything else than a complete answer with the code 200 ends the tool."""
+def checked(secret):
+    """Lets nothing through that would end the quotation marks around it, here or in request()."""
+    if not re.fullmatch(r"[\w.~+/=-]+", secret, re.ASCII):
+        sys.exit("This does not look like a key. Copy it again, without spaces or quotation marks.")
+    return secret
+
+
+def save_key(watch, keychain_item, secret):
+    """Keeps a key in the macOS Keychain, in the place of an old one."""
+    # Through standard input, like in request(). The prompt of this command would cut off everything after 128
+    # characters without a word, and a key of Garmin is longer.
+    subprocess.run(["security", "-i"], input=f'add-generic-password -U -a {watch} -s "{keychain_item}" -w "{checked(secret)}"\n',
+                   capture_output=True, text=True)
+    if key(watch, keychain_item) != secret:
+        sys.exit("The Keychain did not keep the key. Try again.")
+
+
+def request(watch, address, headers, method="GET", data=None, accepted=("200",)):
+    """The body of the answer. Anything else than a complete answer with an accepted code ends the tool."""
     # The key goes in through standard input. As an argument it would show in the list of processes.
     config = [f'url = "{address}"', f'request = "{method}"', *(f'header = "{header}"' for header in headers),
-              "silent", "max-time = 60", 'write-out = "\\n%{http_code}"']
+              "silent", "max-time = 60", 'write-out = "\\n%{http_code}"', *([f"data = {json.dumps(data)}"] if data else [])]
     done = subprocess.run(["curl", "-K", "-"], input="\n".join(config).encode(), capture_output=True)
     if done.returncode:
         # Half a file also comes with the code 200. Once saved, it would never be downloaded again.
         sys.exit(f"The connection to {watch.title()} failed (curl error {done.returncode}). Try again.")
     body, _, code = done.stdout.rpartition(b"\n")
     path = urllib.parse.urlsplit(address).path
-    return body if code == b"200" else sys.exit(f"{watch.title()} answered {code.decode()} to {path}")
+    return body if code.decode() in accepted else sys.exit(f"{watch.title()} answered {code.decode()} to {path}")
 
 
 def save_heart_rate(folder, watch, values_of_the_day=()):

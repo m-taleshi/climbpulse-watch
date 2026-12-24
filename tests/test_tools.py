@@ -31,7 +31,9 @@ import account  # noqa: E402
 import compare  # noqa: E402
 import fit  # noqa: E402
 import garmin  # noqa: E402
+import phone  # noqa: E402
 import polar  # noqa: E402
+import save_key  # noqa: E402
 import session  # noqa: E402
 
 BEGIN = dt.datetime(2026, 1, 5, 10, 0, tzinfo=dt.timezone.utc).timestamp()
@@ -280,29 +282,37 @@ class ToolsTest(unittest.TestCase):
         self.assertAlmostEqual(mean - low, high - mean)
 
 
-KEY, TOKEN = "computed-key", "computed-token"
+# A key of Garmin has 132 characters. The prompt of the Keychain would only keep 128 of them.
+KEY, TOKEN = "computed-key" * 11, "computed-token"
 GARMIN, POLAR = "https://personal.connectapi.garmin.com", "https://www.polaraccesslink.com"
 
 
-def run(tool, folder, answers):
-    """Runs a tool with computed answers {"GET address": body} in the place of the Keychain and the network.
+def run(tool, argument, answers, keychain=None):
+    """Runs a tool with computed answers {"GET address": body}, or (body, code), in the place of the network.
 
-    Returns what it prints, and every process that it starts as (arguments, standard input).
+    The Keychain is a dictionary {(watch, item): key}. Without one, it has the key of the tool.
+    Returns what the tool prints, and every process that it starts as (arguments, standard input).
     """
     processes = []
+    if keychain is None:
+        keychain = {(tool.__name__, tool.KEYCHAIN_ITEM): KEY}
 
     def start(arguments, input=b"", **_):
-        processes.append((arguments, input.decode()))
+        input = input if isinstance(input, str) else input.decode()
+        processes.append((arguments, input))
+        if arguments == ["security", "-i"]:
+            watch, item, key = re.fullmatch('add-generic-password -U -a (.*) -s "(.*)" -w "(.*)"\n', input).groups()
+            keychain[watch, item] = key
+            return subprocess.CompletedProcess(arguments, 0)
         if arguments[0] == "security":
-            # The key was saved as the top of the tool says.
-            is_saved = f'-a {arguments[3]} -s "{arguments[5]}" -w' in tool.__doc__
-            return subprocess.CompletedProcess(arguments, 0, stdout=KEY + "\n" if is_saved else "")
-        config = dict(re.findall('(request|url) = "(.*)"', input.decode()))
+            return subprocess.CompletedProcess(arguments, 0, stdout=keychain.get((arguments[3], arguments[5]), "") + "\n")
+        config = dict(re.findall('(request|url) = "(.*)"', input))
         asked = f"{config['request']} {config['url']}"
-        answer = answers[asked] + b"\n200" if asked in answers else b"\n404"
-        return subprocess.CompletedProcess(arguments, 0, stdout=answer)
+        answer = answers.get(asked, (b"", b"404"))
+        body, code = answer if isinstance(answer, tuple) else (answer, b"200")
+        return subprocess.CompletedProcess(arguments, 0, stdout=body + b"\n" + code)
 
-    with (mock.patch("subprocess.run", start), mock.patch("sys.argv", [tool.__file__, str(folder)]),
+    with (mock.patch("subprocess.run", start), mock.patch("sys.argv", [tool.__file__, str(argument)]),
           contextlib.redirect_stdout(io.StringIO()) as output):
         tool.main()
     return output.getvalue(), processes
@@ -406,6 +416,74 @@ class AccountTest(unittest.TestCase):
                 clocks = [float(row["clock"]) for row in rows]
                 # From the beginning of the recording to ten minutes after its end.
                 self.assertEqual((min(clocks), max(clocks)), (BEGIN, BEGIN + 900 + 599))
+
+
+class SaveKeyTest(unittest.TestCase):
+    """Somebody saves the key of their own account."""
+
+    GARMIN_KEY = f"POST {GARMIN}/personalapitoken-service/personal-api/personal-api-key/token"
+    POLAR_TOKEN, POLAR_USER = "POST https://polarremote.com/v2/oauth2/token", f"POST {POLAR}/v3/users"
+
+    def save(self, watch, answers, secret, typed=()):
+        """What is in the Keychain afterwards, what was printed, the processes, and the page that opened."""
+        keychain = {}
+        with (mock.patch("getpass.getpass", return_value=secret), mock.patch("builtins.input", side_effect=typed),
+              mock.patch("webbrowser.open") as browser):
+            try:
+                printed, processes = run(save_key, watch, answers, keychain)
+            finally:
+                self.keychain = keychain
+        return keychain, printed, processes, browser
+
+    def test_a_garmin_key_is_saved_whole(self):
+        keychain, printed, processes, _ = self.save("garmin", {self.GARMIN_KEY: TOKEN.encode()}, f" {KEY}\n")
+        self.assertEqual(keychain, {("garmin", garmin.KEYCHAIN_ITEM): KEY})
+        self.assertNotIn(KEY, printed + str([arguments for arguments, _ in processes]))
+
+    def test_a_key_that_garmin_refuses_is_not_saved(self):
+        with self.assertRaisesRegex(SystemExit, "Garmin answered 401"):
+            self.save("garmin", {self.GARMIN_KEY: (b"", b"401")}, KEY)
+        self.assertEqual(self.keychain, {})
+
+    def test_something_else_than_a_key_is_not_sent(self):
+        for pasted in ("", "two words", 'end"\nurl = "https://example.com'):
+            with self.subTest(pasted), self.assertRaisesRegex(SystemExit, "does not look like a key"):
+                self.save("garmin", {self.GARMIN_KEY: TOKEN.encode()}, pasted)
+
+    def test_a_polar_client_becomes_a_token(self):
+        # 409: the account is a user of this client already.
+        for registered in (b"{}", (b"", b"409")):
+            with self.subTest(registered):
+                keychain, printed, processes, browser = self.save(
+                    "polar", {self.POLAR_TOKEN: json.dumps({"access_token": TOKEN}).encode(), self.POLAR_USER: registered},
+                    "computed-secret", ["computed-client", "http://localhost:5000/oauth2_callback?state=&code=computed-code"])
+                self.assertEqual(keychain, {("polar", polar.KEYCHAIN_ITEM): TOKEN})
+                browser.assert_called_once_with("https://flow.polar.com/oauth2/authorization?response_type=code&client_id=computed-client")
+                given = "\n".join(given for _, given in processes)
+                self.assertIn('data = "grant_type=authorization_code&code=computed-code"', given)
+                self.assertIn(f'header = "Authorization: Bearer {TOKEN}"', given)
+                shown = printed + str([arguments for arguments, _ in processes])
+                for secret in ("computed-secret", TOKEN):
+                    self.assertNotIn(secret, shown)
+
+    def test_an_address_without_a_code(self):
+        with self.assertRaisesRegex(SystemExit, "no code"):
+            self.save("polar", {}, "computed-secret", ["computed-client", "http://localhost:5000/?error=access_denied"])
+
+    def test_the_guide_names_every_command(self):
+        guide = (pathlib.Path(__file__).parent.parent / "docs/KEYS.md").read_text()
+        for tool in (garmin, polar):
+            self.assertIn(f"python3 tools/save_key.py {tool.__name__}", guide)
+            self.assertIn(f'security delete-generic-password -a {tool.__name__} -s "{tool.KEYCHAIN_ITEM}"', guide)
+
+
+class PhoneTest(unittest.TestCase):
+    def test_an_app_that_you_signed_with_your_own_id_is_found(self):
+        apps = [{"name": "Another", "bundleIdentifier": "another"}, {"name": "ClimbPulse", "bundleIdentifier": "jyu.ClimbPulse.me"}]
+        with mock.patch("phone.devicectl", return_value={"apps": apps}):
+            self.assertEqual(phone.climbpulse("iphone"), "jyu.ClimbPulse.me")
+        with mock.patch("phone.devicectl", return_value={"apps": apps[:1]}), self.assertRaisesRegex(SystemExit, "not on this iPhone"):
+            phone.climbpulse("iphone")
 
 
 if __name__ == "__main__":
