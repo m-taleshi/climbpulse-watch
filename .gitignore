@@ -1,12 +1,18 @@
-# Recordings are personal health data and never belong in this repository.
+# New recordings are personal health data. They stay in recordings/, on this computer.
+# Only copy a day to data/ when the person agrees that others can see it.
+recordings/
 *.csv
+!data/*/phone/*.csv
+!data/*/watch/*.csv
+
+# The files of Garmin and Polar hold the route and the profile. They never belong in git, in no folder.
+original/
 *.fit
 *.zip
 *.json
-recordings/
-results/
 
-# Built files
+# Built files, and figures that compare.py draws again
 replay/build/
+results/
 __pycache__/
 .DS_Store
