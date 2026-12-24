@@ -42,7 +42,7 @@ Do this before you record, because Polar only gives workouts that were synced af
 
 ## Record
 
-<img align="right" width="190" src="docs/media/app.gif" alt="ClimbPulse measures before and after an activity. A finger covers the camera, the heart rate appears, and the pulse runs below it. This is the simulator, with a computed pulse">
+<img align="right" width="213" src="docs/media/app.gif" alt="ClimbPulse measures before and after an activity. A finger covers the camera, the heart rate appears, and the pulse runs below it. This is the simulator, with a computed pulse">
 
 1. Install the test version on the iPhone with `phone/build.sh`. It keeps the light of every camera frame, and listens to a Bluetooth sensor. With the timer at the top of the Measure tab, choose to record 3 minutes.
 2. Wear a watch on each wrist, or only one, snug and a finger's width above the wrist bone. Start a workout on every watch and leave it running until the end. Without one, a watch only stores a value every few minutes. Choose one without Auto Pause, such as Cardio, because you sit still while the phone records.
@@ -63,7 +63,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 replay/build.sh                           # the heart-rate code of the app, as it is now
-python3 tools/compare.py data/2026-12-23  # differences, and a figure for each recording and for the day
+python3 tools/compare.py data/2026-12-23  # differences, and figures in its results folder
 ```
 
 ![The command compare.py runs in a terminal. It prints how far each watch is from the phone, and draws the heart rate of every device](docs/media/compare.gif)
