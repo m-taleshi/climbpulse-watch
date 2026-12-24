@@ -110,8 +110,8 @@ def problems(folder):
 def main():
     found = problems(REPOSITORY)
     if found:
-        print(*found, sep="\n")
-        sys.exit("\nThis must not become public. Take it out, and out of the older versions too, for example with a new branch.\n"
+        sys.exit("\n".join(found) + "\n\n"
+                 "This must not become public. Take it out, and out of the older versions too, for example with a new branch.\n"
                  "Was a key pushed already? Then delete it at Garmin or Polar and create a new one. Others may have it.")
     print("No key and no private file, now and in all older versions.")
 
