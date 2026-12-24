@@ -7,19 +7,15 @@ one value every five minutes. Polar's own files can also hold your route. They a
 watch/original/polar, which should never be shared. Only the heart rate around the recordings is written to
 watch/polar.csv.
 
-You need a token for your own account. It lasts about a year, and https://www.polar.com/accesslink-api/ explains each step:
-
-1. Create a client at https://admin.polaraccesslink.com.
-2. Authorize it with your Polar account, and exchange the code that comes back for an access token.
-3. Register yourself as a user of the client, once. Polar only gives workouts that were synced after that, and in the
-   last 30 days.
-
-The token is read from the macOS Keychain and is only sent to Polar. This command saves it, and replaces an old one:
-
-    security add-generic-password -U -a polar -s "Polar watch token (heart-rate comparison)" -w
+You need a token for your own account. docs/KEYS.md says how to get one and how to save it, once. It is read from the
+macOS Keychain and only sent to Polar. Do this before you record: Polar only gives workouts that were synced after that,
+and in the last 30 days.
 """
+import base64
 import datetime as dt
 import json
+import urllib.parse
+import uuid
 
 import account
 import session
@@ -30,6 +26,27 @@ KEYCHAIN_ITEM = "Polar watch token (heart-rate comparison)"
 
 def request(path, token, accept):
     return account.request("polar", HOST + path, [f"Authorization: Bearer {token}", f"Accept: {accept}"])
+
+
+def permission_page(client):
+    """Where you allow your own client to read your account."""
+    return "https://flow.polar.com/oauth2/authorization?" + urllib.parse.urlencode({"response_type": "code", "client_id": client})
+
+
+def new_token(client, secret, code):
+    """The token for the account that allowed the access. It lasts about a year."""
+    login = base64.b64encode(f"{client}:{secret}".encode()).decode()
+    answer = account.request("polar", "https://polarremote.com/v2/oauth2/token",
+                             [f"Authorization: Basic {login}", "Accept: application/json"], "POST",
+                             urllib.parse.urlencode({"grant_type": "authorization_code", "code": code}))
+    return json.loads(answer)["access_token"]
+
+
+def register(token):
+    """Makes the account a user of the client. Without this, Polar gives no workouts. 409 means that it is one already."""
+    account.request("polar", HOST + "/v3/users", [f"Authorization: Bearer {token}", "Content-Type: application/json",
+                                                  "Accept: application/json"], "POST",
+                    json.dumps({"member-id": uuid.uuid4().hex}), accepted=("200", "409"))
 
 
 def start(workout):

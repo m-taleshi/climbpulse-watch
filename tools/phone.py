@@ -14,7 +14,6 @@ import tempfile
 
 import session
 
-APP = "jyu.ClimbPulse"
 RAW_RECORDINGS = "Library/Caches/RawPulse"
 
 
@@ -34,12 +33,21 @@ def connected_iphone():
     sys.exit("No iPhone found.")
 
 
+def climbpulse(iphone):
+    """The id of the app. It is not the one of the source code if you had to change it to sign the app yourself."""
+    for app in devicectl("device", "info", "apps", "--device", iphone)["apps"]:
+        if app["name"] == "ClimbPulse":
+            return app["bundleIdentifier"]
+    sys.exit("ClimbPulse is not on this iPhone. Install the test version with phone/build.sh.")
+
+
 def main():
     folder = session.day_folder(__doc__)
     (folder / "phone").mkdir(parents=True, exist_ok=True)
+    iphone = connected_iphone()
     with tempfile.TemporaryDirectory() as copy:
-        devicectl("device", "copy", "from", "--device", connected_iphone(), "--domain-type", "appDataContainer",
-                  "--domain-identifier", APP, "--source", RAW_RECORDINGS, "--destination", copy)
+        devicectl("device", "copy", "from", "--device", iphone, "--domain-type", "appDataContainer",
+                  "--domain-identifier", climbpulse(iphone), "--source", RAW_RECORDINGS, "--destination", copy)
         for file in sorted(pathlib.Path(copy).rglob("*.csv")):
             day = dt.date.fromtimestamp(session.saved_at(file))
             if day.isoformat() == folder.name and not (folder / "phone" / file.name).exists():

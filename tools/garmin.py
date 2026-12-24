@@ -6,10 +6,8 @@ Garmin's own files also hold your route, your profile and the whole day. They ar
 watch/original/garmin, which should never be shared. Only the heart rate around the recordings is written to
 watch/garmin.csv.
 
-The key of your account comes from https://connect.garmin.com/app/settings/personalApiToken and is read from the
-macOS Keychain. It is only sent to Garmin, and the token that Garmin returns stays in memory. Save it once with:
-
-    security add-generic-password -a garmin -s "Garmin watch key (heart-rate comparison)" -w
+You need a key of your own account. docs/KEYS.md says how to get one and how to save it, once. It is read from the
+macOS Keychain and only sent to Garmin, and the token that Garmin returns stays in memory.
 """
 import json
 
@@ -24,12 +22,15 @@ def request(path, authorization, method="GET"):
     return account.request("garmin", HOST + path, [f"Authorization: {authorization}"], method)
 
 
+def access_token(key):
+    """What Garmin gives in exchange for the key. It is valid for a day."""
+    return request("/personalapitoken-service/personal-api/personal-api-key/token", "ApiKey " + key, "POST").decode().strip()
+
+
 def download(day, folder):
     """The heart rate of the day as day.json, and one file for each activity."""
     folder.mkdir(parents=True, exist_ok=True)
-    key = account.key("garmin", KEYCHAIN_ITEM)
-    token = request("/personalapitoken-service/personal-api/personal-api-key/token", "ApiKey " + key, "POST").decode().strip()
-    access = "Bearer " + token
+    access = "Bearer " + access_token(account.key("garmin", KEYCHAIN_ITEM))
     (folder / "day.json").write_bytes(request(f"/wellness-service/wellness/dailyHeartRate?date={day}", access))
     activities = json.loads(request("/activitylist-service/activities/search/activities"
                                     f"?start=0&limit=20&startDate={day}&endDate={day}", access))

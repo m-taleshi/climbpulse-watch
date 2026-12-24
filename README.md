@@ -16,7 +16,8 @@ This is research software. It shows how close the devices are to each other for 
 
 ## What you need
 
-- A Mac with Xcode, an iPhone with a flash, and the source code of [ClimbPulse](https://github.com/m-taleshi/ClimbPulse)
+- A Mac with Xcode 26.1 or later, and an iPhone with a flash
+- The source code of [ClimbPulse](https://github.com/m-taleshi/ClimbPulse). To put it on your own iPhone, select your team in Xcode first, as its [guide](https://github.com/m-taleshi/ClimbPulse/blob/main/docs/DEVELOPMENT.md) says
 - Python 3.10 or later, with `pip install -r requirements.txt`
 - A reference:
 
@@ -27,7 +28,13 @@ This is research software. It shows how close the devices are to each other for 
 | Watch that broadcasts its heart rate over Bluetooth | Heart rate | The curve over time, on the clock of the phone |
 | Two fingers on the neck | A count for 15 seconds, times four | Which one is right when phone and watch disagree |
 
-A Garmin or Polar watch also needs a key of your account. The top of [garmin.py](tools/garmin.py) and [polar.py](tools/polar.py) says how to get one and how to save it in the macOS Keychain. Do this before you record, because Polar only gives workouts that were synced after that.
+A Garmin or Polar watch also needs a key of your own account. **[Use your own watch](docs/KEYS.md)** shows how to get one. This command asks for it, and saves it in the Keychain of your Mac:
+
+```bash
+python3 tools/save_key.py garmin   # or polar
+```
+
+Do this before you record, because Polar only gives workouts that were synced after that. There is no key in this repository, and yours is never written to a file.
 
 ## Record
 
