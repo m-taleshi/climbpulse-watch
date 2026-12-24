@@ -12,13 +12,16 @@ import datetime as dt
 import io
 import json
 import pathlib
+import random
 import re
 import shutil
+import string
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 import warnings
 import zipfile
 from time import tzset
@@ -28,6 +31,7 @@ import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "tools"))
 import account  # noqa: E402
+import check_private  # noqa: E402
 import compare  # noqa: E402
 import fit  # noqa: E402
 import garmin  # noqa: E402
@@ -484,6 +488,104 @@ class PhoneTest(unittest.TestCase):
             self.assertEqual(phone.climbpulse("iphone"), "jyu.ClimbPulse.me")
         with mock.patch("phone.devicectl", return_value={"apps": apps[:1]}), self.assertRaisesRegex(SystemExit, "not on this iPhone"):
             phone.climbpulse("iphone")
+
+
+class PrivateTest(unittest.TestCase):
+    """Something that must not be public gets into a small project."""
+
+    DAY = "data/2026-01-05"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = pathlib.Path(temporary.name) / "project"
+        self.write("README.md", "# A project")
+        self.git("init", "-q")
+        self.commit()
+        # Computed, so that nothing that looks like a key is written here.
+        computed = random.Random(1)
+        self.polar_token, self.polar_secret = f"{computed.getrandbits(128):032x}", str(uuid.UUID(int=computed.getrandbits(128)))
+        self.garmin_key = "".join(computed.choices(string.ascii_letters + string.digits + "-_.+", k=132))
+
+    def git(self, *arguments):
+        settings = ("user.name=Computed", "user.email=computed@example.com", "commit.gpgsign=false")
+        subprocess.run(["git", "-C", self.folder, *(part for setting in settings for part in ("-c", setting)), *arguments],
+                       check=True, capture_output=True)
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "A change")
+
+    def write(self, name, content):
+        file = self.folder / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(content if isinstance(content, bytes) else content.encode())
+
+    def problems(self):
+        return check_private.problems(self.folder)
+
+    def test_the_files_of_this_project_are_fine(self):
+        private = shutil.ignore_patterns(".git", ".venv", "recordings", "build", "results")
+        shutil.copytree(pathlib.Path(__file__).parent.parent, self.folder, ignore=private, dirs_exist_ok=True)
+        self.write(f"{self.DAY}/watch/garmin.csv", "clock,bpm,source\r\n1767607200,60,activity\r\n")
+        self.write(f"{self.DAY}/phone/2026-01-05T10-15-00Z.csv", "cancelled,,,,single\ntime,red,green,measuring,live\n0,9,9,0,0")
+        self.write("docs/PICTURE.md", f"![A picture](https://github.com/user-attachments/assets/{self.polar_secret})")
+        self.write("recordings/2026-01-05/watch/original/garmin/1.fit", fit_file([(BEGIN, 60)], []))
+        self.assertEqual(self.problems(), [], "git ignores the recordings, so they are not shared")
+
+    def test_private_files_are_found_under_any_name(self):
+        activity = fit_file([(BEGIN, 60)], [])
+        for name, content, reason in (
+                ("notes.txt", activity, "activity of a watch"),
+                ("route.xml", "<" + "gpx version='1.1'>", "activity of a watch"),
+                ("course.kml", "<" + "kml>", "stay on your computer"),
+                ("backup", zipped(activity), "compressed"),
+                (f"{self.DAY}/watch/original/garmin/day.txt", "60", "stay on your computer"),
+                ("export.csv", "Name,Weight", "stay on your computer"),
+                (f"{self.DAY}/watch/route.csv", "clock,bpm,source", "data/ only has"),
+                (f"{self.DAY}/watch/garmin.csv", "clock,bpm,source,latitude\n1,60,activity,62.2", "other columns"),
+                (f"{self.DAY}/watch/polar.csv", "clock,bpm,source\n1,60,activity,62.2", "other columns"),
+                (f"{self.DAY}/phone/2026-01-05T10-15-00Z.csv", "finished,60,Good,30,single\ntime,red,green,place", "other columns")):
+            with self.subTest(name):
+                self.write(name, content)
+                problems = self.problems()
+                self.assertTrue(problems and all(problem.startswith(name + ": ") for problem in problems), problems)
+                self.assertIn(reason, " ".join(problems))
+                (self.folder / name).unlink()
+
+    def test_every_kind_of_key_is_found_and_never_shown(self):
+        letters = self.polar_token.upper()
+        for kind, key in {"Polar token": self.polar_token, "Polar secret": self.polar_secret, "Garmin": self.garmin_key,
+                          "GitHub": "ghp_" + letters, "AWS": "AKIA" + letters[:16], "private": "-----BEGIN " + "PRIVATE KEY",
+                          "access token": f"eyJ{letters[:12]}.{letters[12:]}"}.items():
+            self.write("tools/polar.py", f'# My own tool\nKEY = "{key}"\n')
+            with self.subTest(kind), mock.patch("check_private.REPOSITORY", self.folder):
+                with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit) as end:
+                    check_private.main()
+                self.assertEqual(output.getvalue(), "tools/polar.py: something in line 2 looks like a key\n")
+                self.assertIn("delete it at Garmin or Polar", str(end.exception.code))
+                self.assertNotIn(key, output.getvalue() + str(end.exception.code))
+
+    def test_a_key_that_was_removed_again_stays_in_the_history(self):
+        self.write("notes.txt", f"token {self.polar_token}")
+        self.commit()
+        self.write("notes.txt", "token")
+        self.commit()
+        self.assertEqual(self.problems(), ["notes.txt, in an older version: something in line 1 looks like a key"])
+
+    def test_a_key_that_is_only_staged_is_found(self):
+        self.write("notes.txt", self.garmin_key)
+        self.git("add", "notes.txt")
+        self.write("notes.txt", "nothing")
+        self.assertEqual(self.problems(), ["notes.txt, in an older version: something in line 1 looks like a key"])
+
+    def test_a_copy_without_the_history_is_refused(self):
+        copy = self.folder.parent / "copy"
+        self.write("another.txt", "a second commit")
+        self.commit()
+        self.git("clone", "-q", "--depth", "1", self.folder.as_uri(), str(copy))
+        with self.assertRaisesRegex(SystemExit, "only a part of the history"):
+            check_private.problems(copy)
 
 
 if __name__ == "__main__":

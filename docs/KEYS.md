@@ -60,7 +60,8 @@ Polar only gives workouts that you sync after this, and only for 30 days. The [g
 
 - In the Keychain of your Mac, like your other passwords. Not in a file, and not in the history of your terminal.
 - The tools read it from there, and only send it to Garmin or Polar.
-- Never paste a key into the code, an issue, or a chat. If it happened, delete that key and create a new one.
+- Never paste a key into the code, an issue, or a chat. If it happened, delete that key at Garmin or Polar and create a new one. A key that was pushed once stays public, also when the next commit removes it.
+- `python3 tools/check_private.py` finds a key before you commit.
 
 To remove a key from your Mac:
 
